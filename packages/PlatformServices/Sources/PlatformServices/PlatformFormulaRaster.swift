@@ -283,7 +283,7 @@ private struct FormulaCanvas {
         remainingPixels -= last - first + 1
         guard remainingPixels >= 0 else { throw Failure.tooComplex }
         let full = UInt16((1 << n) - 1), shift = UInt16(row % n * n)
-        let head = full &<< UInt16(start - first * n) & full, tail = full &>> UInt16((last + 1) * n - end)
+        let head = full &<< UInt16(start - first * n) & full, tail = full
         guard first < last else {
             mask[base + first] |= (head & tail) &<< shift
             return
