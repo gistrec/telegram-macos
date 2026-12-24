@@ -16,17 +16,38 @@ extension PlatformFormulaDrawing {
     }
 }
 
+private struct FormulaCrossing {
+    private static let columnBits = 17
+    private static let orderBits = 21
+    let key: Int
+
+    init(row: Int, x: Int, order: Int, isDown: Bool) {
+        key = ((row << Self.columnBits | x) << Self.orderBits | order) << 1 | (isDown ? 1 : 0)
+    }
+
+    var row: Int { key >> (Self.columnBits + Self.orderBits + 1) }
+    var x: Int { key >> (Self.orderBits + 1) & ((1 << Self.columnBits) - 1) }
+    var winding: Int { key & 1 == 1 ? 1 : -1 }
+}
+
 private struct FormulaCanvas {
     private enum Failure: Error { case invalid, tooComplex }
     private static let samplesPerAxis = 4
     private static let flatness: CGFloat = 0.125
     private static let maximumDepth = 14
+    private static let maximumFontSteps = 1 << 20
     private let width: Int
     private let height: Int
     private let scale: CGFloat
     private var mask: [UInt16]
-    private var crossings: [[(x: Int, winding: Int)]]
-    private var rows: [Int] = []
+    private var crossings: [FormulaCrossing] = []
+    private var sorted: [FormulaCrossing] = []
+    private var rowEnds: [Int]
+    private var firstRow = Int.max
+    private var lastRow = 0
+    private var firstInk = Int.max
+    private var lastInk = 0
+    private var outlines: [UInt16: (path: [FormulaOutlineElement], steps: Int)] = [:]
     private var fontSteps = 0
     private var remainingSteps = 1 << 20
     private var remainingPixels = 1 << 26
@@ -36,20 +57,32 @@ private struct FormulaCanvas {
         self.height = height
         self.scale = scale
         mask = .init(repeating: 0, count: width * height)
-        crossings = .init(repeating: [], count: height * Self.samplesPerAxis)
+        rowEnds = .init(repeating: 0, count: height * Self.samplesPerAxis)
     }
 
     func pixels(_ color: PlatformColor) -> PlatformPixels {
-        let c = color.components
-        let samples = Self.samplesPerAxis * Self.samplesPerAxis
-        let rgba = (0...samples).map { count -> [UInt8] in
-            let alpha = CGFloat(count) * c[3] * 255 / CGFloat(samples)
-            return [c[0], c[1], c[2], 1].map { UInt8(($0 * alpha).rounded()) }
-        }
         var data = Data(count: mask.count * 4)
-        for (index, sample) in mask.enumerated() where sample != 0 {
-            let pixel = rgba[sample.nonzeroBitCount]
-            for channel in 0..<4 { data[index * 4 + channel] = pixel[channel] }
+        if firstInk < lastInk {
+            let samples = Self.samplesPerAxis * Self.samplesPerAxis
+            let parts = [color.components[0], color.components[1], color.components[2], 1]
+            var rgba: [UInt8] = []
+            rgba.reserveCapacity((samples + 1) * 4)
+            for count in 0...samples {
+                let alpha = CGFloat(count) * color.components[3] * 255 / CGFloat(samples)
+                for part in parts { rgba.append(UInt8((part * alpha).rounded())) }
+            }
+            let start = firstInk / Self.samplesPerAxis * width, end = ((lastInk - 1) / Self.samplesPerAxis + 1) * width
+            var ink = [UInt8](repeating: 0, count: (end - start) * 4)
+            for index in start..<end {
+                let sample = mask[index]
+                guard sample != 0 else { continue }
+                let from = sample.nonzeroBitCount * 4, to = (index - start) * 4
+                ink[to] = rgba[from]
+                ink[to + 1] = rgba[from + 1]
+                ink[to + 2] = rgba[from + 2]
+                ink[to + 3] = rgba[from + 3]
+            }
+            data.replaceSubrange(start * 4..<end * 4, with: ink)
         }
         return PlatformPixels(premultipliedRGBA: data, colorSpace: color.space)
     }
@@ -84,9 +117,20 @@ private struct FormulaCanvas {
         return CGPoint(x: x, y: y)
     }
 
+    private mutating func outline(of glyph: UInt16, font: OpenTypeFormulaFont) -> [FormulaOutlineElement]? {
+        if let known = outlines[glyph] {
+            fontSteps += known.steps
+            return fontSteps <= Self.maximumFontSteps ? known.path : nil
+        }
+        let start = fontSteps
+        guard let path = font.outline(of: glyph, steps: &fontSteps) else { return nil }
+        outlines[glyph] = (path, fontSteps - start)
+        return path
+    }
+
     private mutating func paint(_ glyph: UInt16, font: OpenTypeFormulaFont, origin: CGPoint, unit: CGFloat, stretch: CGFloat) throws {
         guard unit.isFinite, unit > 0, origin.x.isFinite, origin.y.isFinite,
-              let path = font.outline(of: glyph, steps: &fontSteps) else { throw Failure.invalid }
+              let path = outline(of: glyph, font: font) else { throw Failure.invalid }
         func point(_ p: CGPoint) throws -> CGPoint {
             try device(CGPoint(x: origin.x + unit * stretch * p.x, y: origin.y + unit * p.y))
         }
@@ -150,6 +194,7 @@ private struct FormulaCanvas {
         let start = sample(center.y - radius, limit: height), end = sample(center.y + radius, limit: height)
         remainingSteps -= end - start
         guard remainingSteps >= 0 else { throw Failure.tooComplex }
+        addInk(start, end)
         for row in start..<end {
             let y = ((CGFloat(row) + 0.5) / CGFloat(Self.samplesPerAxis) - center.y) / radius
             let dx = radius * sqrt(max(0, 1 - y * y))
@@ -162,33 +207,73 @@ private struct FormulaCanvas {
     }
 
     private mutating func edge(_ a: CGPoint, _ b: CGPoint) throws {
-        let (low, high) = a.y < b.y ? (a, b) : (b, a)
+        let isDown = a.y < b.y
+        let (low, high) = isDown ? (a, b) : (b, a)
         let start = sample(low.y, limit: height), end = sample(high.y, limit: height)
         remainingSteps -= 1 + end - start
         guard remainingSteps >= 0 else { throw Failure.tooComplex }
         guard start < end else { return }
         let dx = high.x - low.x, dy = high.y - low.y
         guard dx.isFinite, dy.isFinite else { throw Failure.invalid }
+        firstRow = min(firstRow, start)
+        lastRow = max(lastRow, end)
         for row in start..<end {
             let t = ((CGFloat(row) + 0.5) / CGFloat(Self.samplesPerAxis) - low.y) / dy
-            let x = sample(low.x + t * dx, limit: width)
-            if crossings[row].isEmpty { rows.append(row) }
-            crossings[row].append((x, a.y < b.y ? 1 : -1))
+            rowEnds[row] += 1
+            crossings.append(FormulaCrossing(row: row, x: sample(low.x + t * dx, limit: width), order: crossings.count, isDown: isDown))
         }
     }
 
     private mutating func fill() throws {
-        for row in rows {
-            crossings[row].sort { $0.x < $1.x }
-            var winding = 0, start = 0
-            for edge in crossings[row] {
-                if winding == 0 { start = edge.x }
-                winding += edge.winding
-                if winding == 0 { try span(row, start, edge.x) }
-            }
-            crossings[row].removeAll(keepingCapacity: true)
+        guard let last = crossings.last else { return }
+        addInk(firstRow, lastRow)
+        var total = 0
+        for row in firstRow..<lastRow {
+            total += rowEnds[row]
+            rowEnds[row] = total - rowEnds[row]
         }
-        rows.removeAll(keepingCapacity: true)
+        if sorted.count < total { sorted.append(contentsOf: repeatElement(last, count: total - sorted.count)) }
+        for crossing in crossings {
+            let row = crossing.row, slot = rowEnds[row]
+            sorted[slot] = crossing
+            rowEnds[row] = slot + 1
+        }
+        var from = 0
+        for row in firstRow..<lastRow {
+            let to = rowEnds[row]
+            rowEnds[row] = 0
+            sort(from, to)
+            var winding = 0, start = 0
+            for index in from..<to {
+                let crossing = sorted[index]
+                if winding == 0 { start = crossing.x }
+                winding += crossing.winding
+                if winding == 0 { try span(row, start, crossing.x) }
+            }
+            from = to
+        }
+        crossings.removeAll(keepingCapacity: true)
+        (firstRow, lastRow) = (.max, 0)
+    }
+
+    private mutating func addInk(_ start: Int, _ end: Int) {
+        guard start < end else { return }
+        firstInk = min(firstInk, start)
+        lastInk = max(lastInk, end)
+    }
+
+    private mutating func sort(_ from: Int, _ to: Int) {
+        guard to - from <= 8 else { return sorted[from..<to].sort { $0.key < $1.key } }
+        guard to - from > 1 else { return }
+        for index in from + 1..<to {
+            let crossing = sorted[index]
+            var slot = index
+            while slot > from, sorted[slot - 1].key > crossing.key {
+                sorted[slot] = sorted[slot - 1]
+                slot -= 1
+            }
+            if slot < index { sorted[slot] = crossing }
+        }
     }
 
     private mutating func span(_ row: Int, _ start: Int, _ end: Int) throws {
@@ -197,10 +282,14 @@ private struct FormulaCanvas {
         let first = start / n, last = (end - 1) / n, base = row / n * width
         remainingPixels -= last - first + 1
         guard remainingPixels >= 0 else { throw Failure.tooComplex }
-        for x in first...last {
-            let lo = max(start - n * x, 0), hi = min(end - n * x, n)
-            let bits = (1 << hi) - (1 << lo)
-            mask[base + x] |= UInt16(bits) << (row % n * n)
+        let full = UInt16((1 << n) - 1), shift = UInt16(row % n * n)
+        let head = full &<< UInt16(start - first * n) & full, tail = full &>> UInt16((last + 1) * n - end)
+        guard first < last else {
+            mask[base + first] |= (head & tail) &<< shift
+            return
         }
+        mask[base + first] |= head &<< shift
+        for index in base + first + 1..<base + last { mask[index] |= full &<< shift }
+        mask[base + last] |= tail &<< shift
     }
 }
