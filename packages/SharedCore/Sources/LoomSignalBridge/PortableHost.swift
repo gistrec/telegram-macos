@@ -152,7 +152,7 @@ final class PortableEvent: PlatformInputEvent, LoomInputEvent {
     }
 }
 
-open class PortableWindow: LoomPresentedWindow, DocumentWindow, DialogWindow {
+open class PortableWindow: LoomPresentedWindow, DocumentWindow, DialogWindow, PlatformTrackedWindow {
     public static var commands: (PlatformInputEvent) -> [String] = { _ in [] }
     public weak var rootController: LoomController?
     public var copyhandler: (() -> Void)?
@@ -176,8 +176,10 @@ open class PortableWindow: LoomPresentedWindow, DocumentWindow, DialogWindow {
             observe(name, of: self) { [weak self] in
                 self.map { $0.key.set($0.isKeyWindow) }
                 self?.announce(event)
+                self?.track(event == .windowDidBecomeKey ? .focused : .changed)
             }
         } + [observe(LoomHostView.frameDidChangeNotification, of: root) { [weak self] in self?.announce(.windowDidResize) }]
+        track(.opened)
     }
 
     deinit { observers.forEach { $0.cancel() } }
@@ -189,6 +191,8 @@ open class PortableWindow: LoomPresentedWindow, DocumentWindow, DialogWindow {
     }
 
     private func announce(_ event: PlatformApplicationEvent) { NotificationCenter.default.post(name: Platform.current.application.notification(event), object: self) }
+
+    private func track(_ change: PlatformWindowChange) { Platform.current.application.track(self, change) }
 
     private var input: LoomViewInput? { focusTarget as? LoomViewInput }
     public var isComposingText: Bool { false }
@@ -216,11 +220,18 @@ open class PortableWindow: LoomPresentedWindow, DocumentWindow, DialogWindow {
     open override func shownChanged(_ isShown: Bool) {
         if !isShown { isKeyWindow = false }
         shown.set(isShown)
+        track(isShown ? .shown : .hidden)
+    }
+
+    open override func makeKeyAndOrderFront(_ sender: Any?) {
+        super.makeKeyAndOrderFront(sender)
+        if isKeyWindow { track(.focused) }
     }
 
     open override func willClose() {
         announce(.windowWillClose)
         closeModals?(self)
+        track(.closing)
     }
 
     public func orderFrontRegardless() { orderFront(nil) }
@@ -243,6 +254,7 @@ open class PortableWindow: LoomPresentedWindow, DocumentWindow, DialogWindow {
     @discardableResult public func setCaptureExclusion(_ rect: CGRect?) -> Bool { false }
     public var pointerLocation: CGPoint { mouseLocationOutsideOfEventStream }
     public var isExposed: Bool { isVisible }
+    public var isOrderedIn: Bool { isVisible }
     public var hasSheet: Bool { false }
     public var titlebarButtonFrames: [CGRect] { [] }
     public func host(at point: CGPoint) -> PlatformHost? { root.hitTest(point) }
