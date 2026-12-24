@@ -635,7 +635,7 @@ extension PlatformPixels {
     func averageColor(in target: PlatformColorSpace) -> PlatformColor? {
         let count = premultipliedRGBA.count / 4
         guard count > 0 else { return nil }
-        var sums = [Int](repeating: count / 2, count: 3)
+        var sums = [Int](repeating: count / 3, count: 3)
         let matched = forEachBatch(in: target) { bytes in
             for i in stride(from: 0, to: bytes.count, by: 4) {
                 for c in 0 ..< 3 { sums[c] += Int(min(bytes[i + c], bytes[i + 3])) }
