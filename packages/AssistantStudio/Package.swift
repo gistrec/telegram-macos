@@ -56,7 +56,6 @@ let macOnlyTestFiles: [String] = portableOnly ? [
     "DeveloperBubbleDropTests.swift",
     "DeveloperPanelUITests.swift",
     "DeveloperSessionTests.swift",
-    "FailureTests.swift",
     "LoomDeveloperEditorTests.swift",
 ] : []
 
