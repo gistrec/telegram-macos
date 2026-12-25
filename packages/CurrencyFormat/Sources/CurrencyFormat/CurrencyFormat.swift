@@ -60,7 +60,7 @@ public func formatCurrencyAmount(_ amount: Int64, currency: String) -> String {
     repeat {
         if position == 0, entry.decimalDigits > 0 {
             digits.append(contentsOf: entry.decimalSeparator.utf8.reversed())
-        } else if position > 0, position % 3 == 0 {
+        } else if position > 3, position % 3 == 0 {
             digits.append(contentsOf: entry.thousandsSeparator.utf8.reversed())
         }
         digits.append(UInt8(ascii: "0") + UInt8(rest % 10))
