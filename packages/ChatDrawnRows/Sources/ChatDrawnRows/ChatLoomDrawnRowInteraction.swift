@@ -127,10 +127,7 @@ public final class ChatLoomDrawnRowInteraction {
 
     public func hover(key: Int?, tips: [CGRect], in host: LoomView) {
         let tips = tips.filter { !$0.isEmpty && !$0.isNull && !$0.isInfinite }
-        guard let key, !tips.isEmpty else {
-            removeTooltip()
-            return
-        }
+        guard let key, !tips.isEmpty else { return removeTooltip() }
         if let tooltip, tooltip.key == key, tooltip.tips == tips, tooltipHost === host { return }
         tooltip = nil
         tooltip = (key, tips, Hosts.current.tooltip(tips, in: host) { [weak self] in self?.tooltipText?(key) ?? "" })
