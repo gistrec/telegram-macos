@@ -1,10 +1,10 @@
-import AppKit
+import Foundation
 import LoomCompiler
 import LoomCompilerXPC
 import LoomCore
 @testable import LoomPlugins
 @_spi(LoomTools) import LoomUI
-import PlatformMac
+import PlatformServices
 import XCTest
 @testable import AssistantStudio
 
@@ -214,6 +214,20 @@ final class StudioBoundaryTests: StudioTestCase {
 }
 
 final class SettingsListTests: StudioTestCase {
+    private final class Window: PlatformWindow {
+        let frame = CGRect(x: 0, y: 0, width: 800, height: 600)
+        let isKeyWindow = true, canBecomeKey = true, isExposed = true
+        let windowNumber = 1, backingScaleFactor: CGFloat = 2
+        let visibleScreenFrame: CGRect? = nil, contentHost: PlatformHost? = nil
+        let pointerLocation = CGPoint.zero
+        func hasFocus(in host: PlatformHost) -> Bool { false }
+        func orderFrontRegardless() {}
+        func setCaptureExclusion(_ rect: CGRect?) -> Bool { false }
+        func convertToScreen(_ rect: CGRect) -> CGRect { rect }
+        func convertFromScreen(_ rect: CGRect) -> CGRect { rect }
+        func host(at point: CGPoint) -> PlatformHost? { nil }
+    }
+
     override var requiresTrustedInstall: Bool { true }
 
     func testApplyListAndMadeByAssistantSettingsWithUndo() throws {
@@ -232,16 +246,16 @@ final class SettingsListTests: StudioTestCase {
         XCTAssertEqual((agent.perform("addon_list", [:])["made_by_assistant"] as? [[String: Any]])?.first?["places"] as? [String], places)
         XCTAssertEqual(user.sheets.map(\.heading), ["Install Notes?"])
 
-        let parent = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
-        parent.isReleasedWhenClosed = false
+        let parent = Window()
         let interface = LoomPluginInterface(runtime: runtime, parent: parent, placementFile: root.appendingPathComponent("panels.json"), theme: { .light },
-                                            compile: LoomPluginPackage.compileInProcess, localize: { ["Plugins.Title": "Plugins", "Plugins.ExtensionPoints": "Appears in %@", "Plugins.Point.sidePanel": "the chat sidebar", "Plugins.Point.messageMenu": "the message menu"][$0] ?? $0 }, dock: { _, _ in false })
+                                            compile: LoomPluginPackage.compileInProcess, localize: { ["Plugins.ExtensionPoints": "Appears in %@", "Plugins.Point.sidePanel": "the chat sidebar", "Plugins.Point.messageMenu": "the message menu"][$0] ?? $0 }, dock: { _, _ in false })
         defer { interface.dismiss() }
         let studio = self.studio!
         interface.origin = { studio.origin(of: $0) }
         interface.undo = { studio.undo($0) }
-        interface.show()
-        let view = try XCTUnwrap(NSApp.windows.first { $0.title == "Plugins" }?.contentView as? LoomView)
+        let view = LoomPluginInterface.view("plugin.settings", theme: .light, state: interface.settingsState())
+        interface.settingsChanged = { [weak view] in view?.publish($0) }
+        view.onEmit = { [weak interface] in interface?.handleSettingsAction($0, args: $1) }
         let plugins = view.runtime.value(of: "plugins")?.asList ?? []
         let row = try XCTUnwrap(plugins.compactMap { if case let .record(r) = $0 { return r }; return nil }.first { $0["id"]?.asString == id })
         XCTAssertEqual(row["origin"]?.asString, "Made by Dictator · Take notes")
