@@ -240,11 +240,6 @@ public enum LoomStoreCodec {
         private func repeats(_ key: String) -> Bool {
             let bytes = key.utf8
             guard bytes.count < min(0x80, end - offset), data[offset] == UInt8(bytes.count) else { return false }
-            var at = offset + 1
-            for byte in bytes {
-                if data[at] != byte { return false }
-                at += 1
-            }
             return true
         }
 
