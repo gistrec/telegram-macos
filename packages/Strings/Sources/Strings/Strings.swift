@@ -60,7 +60,7 @@ public extension String {
         [String(lowercased().map { Self.latinKeys[$0] ?? $0 })]
     }
 
-    private static let latinKeys = Dictionary(uniqueKeysWithValues: zip("йцукенгшщзфывапролдячсмить", "qwertyuiopasdfghjklzxcvbnm"))
+    private static let latinKeys = Dictionary(uniqueKeysWithValues: zip("йцукенгшщзфывапролдячсмить", "qwertyuiopasdfghjklzxcvbmn"))
 
     static func durationTransformed(elapsed:Int) -> String {
         let h = elapsed / 3600
