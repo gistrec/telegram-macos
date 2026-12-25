@@ -45,6 +45,15 @@ final class PhoneNumbersTests: XCTestCase {
         ])
     }
 
+    func testPlainPunctuationMayStandAnywhere() {
+        check([
+            ("(1)(415)(555)(2671)", "+1 415-555-2671", "US"),
+            ("1--415 . 555 -- 2671 ().-", "+1 415-555-2671", "US"),
+            ("+++ (7) 999.123.45.67", "+7 999 123-45-67", "RU"),
+        ])
+        for text in ["- 7 -", "(1) 2", "1 415 + 555 2671"] { XCTAssertNil(PhoneNumber(text), text) }
+    }
+
     func testOtherDigitsAndLettersAreRead() {
         check([
             ("\u{FF17}\u{FF19}\u{FF19}\u{FF19}\u{FF11}\u{FF12}\u{FF13}\u{FF14}\u{FF15}\u{FF16}\u{FF17}", "+7 999 123-45-67", "RU"),

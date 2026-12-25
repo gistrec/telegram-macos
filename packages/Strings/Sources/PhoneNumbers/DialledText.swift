@@ -6,11 +6,23 @@ struct DialledText {
 
     init?(_ text: String) {
         guard text.utf16.count <= 250 else { return nil }
+        if let plain = Self.plainDigits(text) {
+            guard plain.utf8.count > 2 else { return nil }
+            (digits, extensionDigits) = (plain, nil)
+            return
+        }
         let candidate = Self.candidate(text.replacingOccurrences(of: "\u{A0}", with: " ", options: .literal))
         guard Self.viable.matches(candidate) else { return nil }
         let (number, extensionDigits) = Self.splitExtension(candidate)
         self.digits = Self.normalized(number)
         self.extensionDigits = extensionDigits
+    }
+
+    private static func plainDigits(_ text: String) -> String? {
+        let digits = UInt8(ascii: "0")...UInt8(ascii: "9")
+        let number = text.utf8.drop { $0 == UInt8(ascii: "+") }
+        guard number.allSatisfy({ digits.contains($0) || " -().".utf8.contains($0) }) else { return nil }
+        return String(decoding: number.filter(digits.contains), as: UTF8.self)
     }
 
     private static let digit = #"0-9\uFF10-\uFF19\u0660-\u0669\u06F0-\u06F9"#
