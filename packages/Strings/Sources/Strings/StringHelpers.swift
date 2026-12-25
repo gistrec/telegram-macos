@@ -54,7 +54,7 @@ public extension String {
             if bytes[lead + 1] == 0x80, bytes[lead + 2] == 0xA8 {
                 return true
             }
-            start = lead + 3
+            return false
         }
         return false
     }
