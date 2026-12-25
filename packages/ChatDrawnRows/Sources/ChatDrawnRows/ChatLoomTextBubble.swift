@@ -267,15 +267,19 @@ public final class ChatLoomBubbleImages {
         return sticker
     }
 
-    final class PendingSticker: LoomHostedArtwork {
+    private final class PendingSticker: LoomHostedArtwork {
         private let tint: PlatformColor?
 
         init(text: String, size: CGSize, tint: PlatformColor?) {
             self.tint = tint
             super.init(playsMedia: false)
             layer.masksToBounds = true
-            let label = LoomCoreTextBackend.Label(text, font: LoomFont.systemFont(ofSize: max(1, min(size.width, size.height) - 1)), color: .black)
-            layer.contents = label.picture(size: size, at: CGPoint(x: (size.width - label.size.width) / 2, y: (size.height - label.size.height) / 2), scale: System.backingScale)
+            #if canImport(CoreText)
+            let label = LoomCoreTextBackend.LabelLayout(.init(text, font: LoomFont.systemFont(ofSize: max(1, min(size.width, size.height) - 1)), color: .black))
+            layer.contents = LoomRaster.image(in: size.bounds, scale: System.backingScale) {
+                label.drawFirstLine(in: $0, at: CGPoint(x: (size.width - label.size.width) / 2, y: (size.height - label.size.height) / 2))
+            }
+            #endif
         }
 
         func show(_ image: LoomPixelImage) {

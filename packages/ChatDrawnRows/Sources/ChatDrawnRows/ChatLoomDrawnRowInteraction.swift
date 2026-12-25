@@ -44,6 +44,12 @@ public final class ChatLoomDrawnRowInteraction {
         }
     }
 
+    public struct HoverLink {
+        public let value: Any
+        public let range: NSRange
+        public let layout: ChatDrawnSelectableText
+    }
+
     private final class LongHover {
         let key: Int
         let range: NSRange
@@ -99,11 +105,11 @@ public final class ChatLoomDrawnRowInteraction {
         return text.selectable ? .iBeam : .arrow
     }
 
-    public static func link(at point: CGPoint, over texts: [HoverText]) -> ChatLoomTextBubble.Link? {
+    public static func link(at point: CGPoint, over texts: [HoverText]) -> HoverLink? {
         guard let text = texts.last(where: { $0.contains(point) }) else { return nil }
         let local = text.inner(point)
         guard text.layout.formattedDate(at: local) == nil, let link = text.link(at: local) else { return nil }
-        return ChatLoomTextBubble.Link(value: link.0, range: link.2, layout: text.layout)
+        return HoverLink(value: link.0, range: link.2, layout: text.layout)
     }
 
     public init() {
@@ -127,7 +133,10 @@ public final class ChatLoomDrawnRowInteraction {
 
     public func hover(key: Int?, tips: [CGRect], in host: LoomView) {
         let tips = tips.filter { !$0.isEmpty && !$0.isNull && !$0.isInfinite }
-        guard let key, !tips.isEmpty else { return removeTooltip() }
+        guard let key, !tips.isEmpty else {
+            removeTooltip()
+            return
+        }
         if let tooltip, tooltip.key == key, tooltip.tips == tips, tooltipHost === host { return }
         tooltip = nil
         tooltip = (key, tips, Hosts.current.tooltip(tips, in: host) { [weak self] in self?.tooltipText?(key) ?? "" })
@@ -138,7 +147,7 @@ public final class ChatLoomDrawnRowInteraction {
         tooltip = nil
     }
 
-    public func hoverLink(key: Int, link: ChatLoomTextBubble.Link?, in view: LoomView) {
+    public func hoverLink(key: Int, link: HoverLink?, in view: LoomView) {
         guard let link, link.layout.interactions.longHoverOnLink != nil else { return cancelLongHover() }
         if let current = longHover, current.key == key, current.layout?.isSameText(as: link.layout) == true,
            current.range == link.range || current.sameLink(link.value) { return }
@@ -150,7 +159,10 @@ public final class ChatLoomDrawnRowInteraction {
             guard let self, let state, self.longHover === state else { return }
             state.timer = nil
             guard let view, view.window != nil, let layout = state.layout, state.matches(layout),
-                  self.linkIsCurrent?(state.key, layout) ?? true, !LoomMenuPresenter.isShown else { return self.cancelLongHover() }
+                  self.linkIsCurrent?(state.key, layout) ?? true, !LoomMenuPresenter.isShown else {
+                self.cancelLongHover()
+                return
+            }
             let disposable = layout.interactions.longHoverOnLink?(value, view)
             guard self.longHover === state else {
                 disposable?.dispose()
