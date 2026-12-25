@@ -62,7 +62,7 @@ private struct LoginCodeScan {
     }
 
     private mutating func endCode() {
-        if codeLength >= 3 {
+        if codeLength >= 4 {
             ranges.append(NSRange(location: codeStart, length: offset - codeStart))
         }
         codeLength = 0
