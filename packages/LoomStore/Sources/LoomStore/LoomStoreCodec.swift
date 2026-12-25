@@ -49,6 +49,7 @@ public enum LoomStoreCodec {
     public static func decodeBlob(_ data: Data, limits: LoomStoreLimits) -> [String: (Value, Data)]? {
         guard data.count >= blobMagic.count, data.prefix(blobMagic.count) == blobMagic else { return nil }
         var reader = Reader(data.suffix(from: data.startIndex + blobMagic.count))
+        reader.shapes = []
         guard let count = reader.varint(), count <= UInt64(limits.maxKeys) else { return nil }
         var out: [String: (Value, Data)] = [:]
         var previous: String?
@@ -67,6 +68,8 @@ public enum LoomStoreCodec {
 
     struct Writer {
         var out = Data()
+        private var nested: [UInt8] = []
+        private var isNested = false
         private var needsNormalization = false
         var error: LoomStoreError { out.count > limit ? .quota : .value }
         var nodes = 0
@@ -80,13 +83,30 @@ public enum LoomStoreCodec {
             return LoomStoreCodec.decode(out)
         }
 
+        private func opens(_ v: Value) -> Bool {
+            switch v {
+            case let .list(l): return !isNested && !l.isEmpty
+            case let .record(r): return !isNested && !r.isEmpty
+            default: return false
+            }
+        }
+
+        private mutating func flush() {
+            out.append(contentsOf: nested)
+            nested.removeAll(keepingCapacity: true)
+        }
+
+        private mutating func byte(_ byte: UInt8) {
+            if isNested { nested.append(byte) } else { out.append(byte) }
+        }
+
         mutating func varint(_ v: UInt64) {
             var v = v
             while v >= 0x80 {
-                out.append(UInt8(v & 0x7f) | 0x80)
+                byte(UInt8(v & 0x7f) | 0x80)
                 v >>= 7
             }
-            out.append(UInt8(v))
+            byte(UInt8(v))
         }
 
         mutating func beginList(_ count: Int, depth: Int) -> Bool {
@@ -97,13 +117,15 @@ public enum LoomStoreCodec {
         }
 
         private mutating func listHeader(_ count: Int) {
-            out.append(Tag.list.rawValue)
+            byte(Tag.list.rawValue)
             varint(UInt64(count))
         }
 
         mutating func string(_ s: String) {
             let bytes = s.utf8
             varint(UInt64(bytes.count))
+            if isNested, bytes.count < 1024 { return nested.append(contentsOf: bytes) }
+            if isNested { flush() }
             out.append(contentsOf: bytes)
         }
 
@@ -114,25 +136,37 @@ public enum LoomStoreCodec {
         }
 
         mutating func value(_ v: Value, depth: Int) -> Bool {
+            let isOuter = opens(v)
+            if isOuter { isNested = true }
+            defer {
+                if isOuter {
+                    isNested = false
+                    flush()
+                }
+            }
             nodes += 1
-            guard nodes <= LoomStoreCodec.maxNodes, depth <= LoomStoreCodec.maxDepth, out.count <= limit else { return false }
+            guard nodes <= LoomStoreCodec.maxNodes, depth <= LoomStoreCodec.maxDepth, out.count + nested.count <= limit else { return false }
             switch v {
             case .null:
-                out.append(Tag.null.rawValue)
+                byte(Tag.null.rawValue)
             case let .bool(b):
-                out.append(b ? Tag.yes.rawValue : Tag.no.rawValue)
+                byte(b ? Tag.yes.rawValue : Tag.no.rawValue)
             case let .int(i):
-                out.append(Tag.int.rawValue)
+                byte(Tag.int.rawValue)
                 let n = Int64(i)
                 varint(UInt64(bitPattern: (n << 1) ^ (n >> 63)))
             case let .double(d):
                 guard d.isFinite else { return false }
-                out.append(Tag.double.rawValue)
-                var bits = d.bitPattern.littleEndian
-                out.append(Data(bytes: &bits, count: 8))
+                byte(Tag.double.rawValue)
+                if isNested {
+                    for shift in stride(from: 0, to: 64, by: 8) { nested.append(UInt8(truncatingIfNeeded: d.bitPattern >> UInt64(shift))) }
+                } else {
+                    var bits = d.bitPattern.littleEndian
+                    out.append(Data(bytes: &bits, count: 8))
+                }
             case let .string(s):
                 guard s.utf8.count <= LoomStoreCodec.maxString else { return false }
-                out.append(Tag.string.rawValue)
+                byte(Tag.string.rawValue)
                 string(s)
             case let .spans(s):
                 needsNormalization = true
@@ -142,7 +176,7 @@ public enum LoomStoreCodec {
                 listHeader(l.count)
                 for e in l where !value(e, depth: depth + 1) { return false }
             case let .record(r):
-                out.append(Tag.record.rawValue)
+                byte(Tag.record.rawValue)
                 let keys = r.keys
                 let values = r.values
                 if values.capacity > max(8, values.count * 2) { needsNormalization = true }
@@ -155,24 +189,29 @@ public enum LoomStoreCodec {
                     for i in keys.indices where !field(keys[i], values[i], depth: depth) { return false }
                 }
             }
-            return out.count <= limit
+            return out.count + nested.count <= limit
         }
     }
 
     struct Reader {
+        private static let maxShapes = 8
+
         let data: Data
+        private let end: Int
         var offset: Int
         var nodes = 0
+        var shapes: [LoomShape]?
 
         init(_ data: Data) {
             self.data = data
+            self.end = data.endIndex
             self.offset = data.startIndex
         }
 
-        var atEnd: Bool { offset == data.endIndex }
+        var atEnd: Bool { offset == end }
 
         mutating func byte() -> UInt8? {
-            guard offset < data.endIndex else { return nil }
+            guard offset < end else { return nil }
             defer { offset += 1 }
             return data[offset]
         }
@@ -189,13 +228,24 @@ public enum LoomStoreCodec {
         }
 
         mutating func string() -> String? {
-            guard let n = varint(), n <= UInt64(LoomStoreCodec.maxString), n <= UInt64(data.endIndex - offset) else { return nil }
+            guard let n = varint(), n <= UInt64(LoomStoreCodec.maxString), n <= UInt64(end - offset) else { return nil }
             let end = offset + Int(n)
             let bytes = data[offset..<end]
             offset = end
             guard let text = String(data: bytes, encoding: .utf8) else { return nil }
             if text.utf8.count == bytes.count { return text }
             return String(decoding: bytes, as: UTF8.self)
+        }
+
+        private func repeats(_ key: String) -> Bool {
+            let bytes = key.utf8
+            guard bytes.count < min(0x80, end - offset), data[offset] == UInt8(bytes.count) else { return false }
+            var at = offset + 1
+            for byte in bytes {
+                if data[at] != byte { return false }
+                at += 1
+            }
+            return true
         }
 
         mutating func value(depth: Int) -> Value? {
@@ -211,7 +261,7 @@ public enum LoomStoreCodec {
                 guard let i = Int(exactly: n) else { return nil }
                 return .int(i)
             case .double:
-                guard data.endIndex - offset >= 8 else { return nil }
+                guard end - offset >= 8 else { return nil }
                 var bits: UInt64 = 0
                 for i in 0..<8 { bits |= UInt64(data[offset + i]) << UInt64(i * 8) }
                 offset += 8
@@ -220,7 +270,8 @@ public enum LoomStoreCodec {
             case .string:
                 return string().map { .string($0) }
             case .list:
-                guard let n = varint(), n <= UInt64(data.endIndex - offset) else { return nil }
+                guard let n = varint(), n <= UInt64(end - offset) else { return nil }
+                if n > 1, shapes == nil { shapes = [] }
                 var list: [Value] = []
                 list.reserveCapacity(Int(n))
                 for _ in 0..<Int(n) {
@@ -229,17 +280,30 @@ public enum LoomStoreCodec {
                 }
                 return .list(list)
             case .record:
-                guard let n = varint(), n <= UInt64(data.endIndex - offset) else { return nil }
+                guard let n = varint(), n <= UInt64(end - offset) else { return nil }
+                let count = Int(n)
+                var known = shapes?.last { count > 0 && $0.count == count && repeats($0.keys[0]) }
                 var keys: [String] = []
                 var values: [Value] = []
-                for _ in 0..<Int(n) {
-                    guard let k = string() else { return nil }
-                    if let last = keys.last, !(last < k) { return nil }
+                values.reserveCapacity(min(count, 64))
+                for i in 0..<count {
+                    if let shape = known, repeats(shape.keys[i]) {
+                        offset += 1 + shape.keys[i].utf8.count
+                    } else {
+                        if let shape = known {
+                            keys.append(contentsOf: shape.keys[..<i])
+                            known = nil
+                        }
+                        guard let k = string() else { return nil }
+                        if let last = keys.last, !(last < k) { return nil }
+                        keys.append(k)
+                    }
                     guard let e = value(depth: depth + 1) else { return nil }
-                    keys.append(k)
                     values.append(e)
                 }
-                return .record(LoomRecord(shape: LoomShape.of(sorted: keys), values: values))
+                let shape = known ?? LoomShape.of(sorted: keys)
+                if known == nil, let held = shapes?.count, held < Self.maxShapes { shapes?.append(shape) }
+                return .record(LoomRecord(shape: shape, values: values))
             }
         }
     }
