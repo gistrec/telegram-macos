@@ -31,6 +31,19 @@ final class ChatLoomBubbleImagesTests: XCTestCase {
                                      cache: { _ in }, fetch: fetch)
     }
 
+    #if !canImport(AppKit)
+    func testAReactionShowsItsEmojiUntilThePictureArrives() {
+        final class TextPictures: LoomTextPictureBackend {
+            func image(of picture: LoomVectorPicture) -> LoomPixelImage? { nil }
+            func image(of texts: [LoomPlacedText], width: Int, height: Int, scale: CGFloat) -> LoomPixelImage? { LoomPixelImage(width: width, height: height, bytesPerRow: width * 4, pixels: [UInt8](repeating: 0, count: width * height * 4)) }
+        }
+        let usual = LoomPictureBackends.current, sticker = { ChatLoomBubbleImages.PendingSticker(text: "👍", size: CGSize(width: 16, height: 16), tint: nil).layer.contents as? LoomPixelImage }
+        defer { LoomPictureBackends.current = usual }
+        LoomPictureBackends.current = TextPictures()
+        XCTAssertEqual(sticker()?.width, Int(16 * System.backingScale))
+    }
+    #endif
+
     func testAdmissionEvictionReAdmissionAndExtraRelease() throws {
         let map = ChatLoomBubbleImages(limit: 2, idleLimit: 2)
         let first = try image(0.1), second = try image(0.2), third = try image(0.3)
