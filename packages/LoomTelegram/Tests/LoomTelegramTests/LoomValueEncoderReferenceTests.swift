@@ -618,7 +618,9 @@ private func dump(_ value: Value, _ out: inout String) {
         out += "]"
     case let .record(r):
         out += "{"
-        for (key, item) in r { out += "\(key.utf8.count):" + key + "="; dump(item, &out); out += "," }
+        let isASCII = r.allSatisfy { field in field.key.utf8.allSatisfy { $0 < 0x80 } }
+        let fields = isASCII ? Array(r) : r.sorted { $0.key.utf8.lexicographicallyPrecedes($1.key.utf8) }
+        for (key, item) in fields { out += "\(key.utf8.count):" + key + "="; dump(item, &out); out += "," }
         out += "}"
     case .spans: out += "spans"
     }
@@ -633,4 +635,68 @@ private func outcome(_ encode: () throws -> Value) -> (text: String, failed: Boo
     } catch let EncodingError.invalidValue(input, context) {
         return ("\(type(of: input)) \(input) at \(describe(context.codingPath)): \(context.debugDescription)|" + trace, true)
     } catch { return ("\(error)|" + trace, true) }
+}
+
+private func exactDump(_ value: Value, _ out: inout String) {
+    switch value {
+    case .null: out += "null"
+    case let .bool(b): out += b ? "true" : "false"
+    case let .int(i): out += "i\(i)"
+    case let .double(d): out += "d\(d.bitPattern)"
+    case let .string(s): out += "s\(s.utf8.count):" + s
+    case let .list(l):
+        out += "["
+        for item in l { exactDump(item, &out); out += "," }
+        out += "]"
+    case let .record(r):
+        out += "{"
+        for (key, item) in r { out += "\(key.utf8.count):" + key + "="; exactDump(item, &out); out += "," }
+        out += "}"
+    case .spans: out += "spans"
+    }
+}
+
+
+private func exact(_ encode: () throws -> Value) -> String {
+    guard let value = try? encode() else { return "error" }
+    var out = ""
+    exactDump(value, &out)
+    return out
+}
+
+final class ValueEncoderDiagnosis: XCTestCase {
+    private func three<T: Encodable>(_ input: T) -> (String, String, String) {
+        (exact { try ReferenceEncoder.encode(input) }, exact { try ReferenceEncoder.encode(input) }, exact { try LoomValueEncoder.encode(input) })
+    }
+
+    func testWhoDisagrees() {
+        for round in 0..<3 {
+            var random = Random(state: 2026), old = 0, new = 0, shown = 0
+            for index in 0..<20_000 {
+                let input = random.item(4)
+                let (first, second, changed) = three(input)
+                if first != second {
+                    old += 1
+                    if shown < 2, first.utf8.count < 1500 {
+                        shown += 1
+                        print("DIAG old against old, input \(index):", first, "AND", second)
+                    }
+                }
+                if first != changed { new += 1 }
+            }
+            print("DIAG round \(round): of 20000 inputs the old encoder differs from itself on \(old), the new one from the old on \(new)")
+        }
+        let keys = texts + texts.map { $0 + "f" }
+        var broken = 0
+        for a in keys {
+            for b in keys where a < b {
+                for c in keys where b < c && !(a < c) {
+                    broken += 1
+                    if broken <= 10 { print("DIAG order:", Array(a.utf8), "<", Array(b.utf8), "<", Array(c.utf8), "but the first is not below the last") }
+                }
+            }
+        }
+        print("DIAG \(broken) triples of keys without a consistent order")
+        for (a, b) in [("\u{37E}", ";f"), (";", ";f"), ("\u{37E}", ";")] { print("DIAG", Array(a.utf8), Array(b.utf8), "less \(a < b), greater \(a > b), equal \(a == b)") }
+    }
 }

@@ -96,3 +96,5 @@ let package = Package(
         uiTests,
     ]
 )
+
+package.targets.append(.executableTarget(name: "driver-check", dependencies: ["LoomTelegram", .product(name: "LoomCore", package: "Loom")], path: "Sources/driver-check"))
