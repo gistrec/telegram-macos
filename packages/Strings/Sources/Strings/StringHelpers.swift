@@ -57,7 +57,7 @@ public extension String {
             if bytes[lead + 1] == 0x80, bytes[lead + 2] == 0xA8 {
                 return utf8.index(startIndex, offsetBy: lead)
             }
-            start = lead + 3
+            return nil
         }
         return nil
     }
