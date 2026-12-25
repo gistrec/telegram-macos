@@ -53,40 +53,22 @@ public func formatCurrencyAmount(_ amount: Int64, currency: String) -> String {
         }
     }
 
-    var integerPart = amount.magnitude
-    var fractional: [Character] = []
-    if entry.decimalDigits > 0 {
-        fractional.reserveCapacity(entry.decimalDigits)
-        for _ in 0 ..< entry.decimalDigits {
-            let part = integerPart % 10
-            integerPart /= 10
-            if let scalar = UnicodeScalar(UInt32(part + 48)) {
-                fractional.append(Character(scalar))
-            }
-        }
-    }
-
-    var reversedInteger: [Character] = []
-    reversedInteger.reserveCapacity(26)
-    let reversedSeparator = entry.thousandsSeparator.reversed()
-    var count = 0
+    var digits: [UInt8] = []
+    digits.reserveCapacity(40)
+    var rest = amount.magnitude
+    var position = -entry.decimalDigits
     repeat {
-        if count > 0 && count % 3 == 0 {
-            reversedInteger.append(contentsOf: reversedSeparator)
+        if position == 0, entry.decimalDigits > 0 {
+            digits.append(contentsOf: entry.decimalSeparator.utf8.reversed())
+        } else if position > 0, position % 3 == 0 {
+            digits.append(contentsOf: entry.thousandsSeparator.utf8.reversed())
         }
-        let digit = integerPart % 10
-        integerPart /= 10
-        if let scalar = UnicodeScalar(UInt32(digit + 48)) {
-            reversedInteger.append(Character(scalar))
-        }
-        count += 1
-    } while integerPart > 0
-
-    result.append(contentsOf: reversedInteger.reversed())
-    if !fractional.isEmpty {
-        result.append(entry.decimalSeparator)
-    }
-    result.append(contentsOf: fractional.reversed())
+        digits.append(UInt8(ascii: "0") + UInt8(rest % 10))
+        rest /= 10
+        position += 1
+    } while rest > 0 || position <= 0
+    digits.reverse()
+    result.append(String(decoding: digits, as: UTF8.self))
 
     if !entry.symbolOnLeft {
         if entry.spaceBetweenAmountAndSymbol {
