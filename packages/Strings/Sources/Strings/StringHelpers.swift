@@ -1,5 +1,7 @@
 import Foundation
 
+private let trimmedScalars = CharacterSet.whitespacesAndNewlines
+
 public extension String {
     static func prettySized(with size:Int64, afterDot: Int8 = 1, removeToken: Bool = false, round: Bool = false, forceDecimal: Bool = false) -> String {
         return prettySized(with: Int(size), afterDot: afterDot, removeToken: removeToken, round: round, forceDecimal: forceDecimal)
@@ -37,12 +39,27 @@ public extension String {
     }
 
     var trimmed: String {
-        let spaces = CharacterSet.whitespacesAndNewlines, text = replacingOccurrences(of: "\u{2028}", with: "\n")
-        var rest = Substring(text.unicodeScalars.drop(while: spaces.contains))
-        while let last = rest.indices.last, let space = rest.unicodeScalars[last...].firstIndex(where: spaces.contains) {
+        var text = self
+        if let start = firstLineSeparator {
+            text = String(self[..<start]) + self[start...].replacingOccurrences(of: "\u{2028}", with: "\n")
+        }
+        var rest = Substring(text.unicodeScalars.drop(while: trimmedScalars.contains))
+        while let last = rest.indices.last, let space = rest.unicodeScalars[last...].firstIndex(where: trimmedScalars.contains) {
             rest = rest[..<space]
         }
         return String(rest)
+    }
+
+    private var firstLineSeparator: String.Index? {
+        let bytes = Array(utf8)
+        var start = 0
+        while let lead = bytes[start...].firstIndex(of: 0xE2) {
+            if bytes[lead + 1] == 0x80, bytes[lead + 2] == 0xA8 {
+                return utf8.index(startIndex, offsetBy: lead)
+            }
+            start = lead + 3
+        }
+        return nil
     }
 
     var fullTrimmed: String {

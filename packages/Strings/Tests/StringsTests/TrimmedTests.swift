@@ -14,6 +14,12 @@ final class TrimmedTests: XCTestCase {
         }
     }
 
+    func testOnlyLineSeparatorsBecomeNewLines() {
+        for (text, expected) in [("\u{201C}a\u{201D}\u{2028}b \u{2014} c\u{2028}", "\u{201C}a\u{201D}\nb \u{2014} c"), ("a\u{2029}b\u{2029}", "a\u{2029}b"), ("\u{2026}", "\u{2026}")] {
+            XCTAssertEqual(Array(text.trimmed.unicodeScalars), Array(expected.unicodeScalars), text.debugDescription)
+        }
+    }
+
     func testLongPaddingIsRemoved() {
         let padding = String(repeating: " ", count: 32_000)
         XCTAssertEqual((padding + "hello" + padding).trimmed, "hello")
