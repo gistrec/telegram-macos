@@ -1,6 +1,4 @@
-#if canImport(AVFoundation)
-import AVFoundation
-#endif
+import LoomUI
 import Postbox
 import SwiftSignalKit
 import TelegramCore
@@ -86,7 +84,6 @@ final class DirectPlaybackTests: XCTestCase {
         }
     }
 
-    #if canImport(AVFoundation)
     func testDirectFetchLeavesDisplayLayerCreationToTheSurface() throws {
         try withResource(size: 1024) { res in
             let s = MediaPlayerSurface()
@@ -96,9 +93,8 @@ final class DirectPlaybackTests: XCTestCase {
             }
             let hls = MediaPlayerSurface()
             withExtendedLifetime(ChunkMediaPlayerV2(params: .init(useV2Reader: true), source: .externalParts(.never()), video: true, enableSound: false, playerSurface: hls)) {
-                XCTAssertTrue(hls.layer.sublayers?.first is AVSampleBufferDisplayLayer)
+                XCTAssertTrue(hls.layer.sublayers?.first is LoomVideoLayer)
             }
         }
     }
-    #endif
 }
