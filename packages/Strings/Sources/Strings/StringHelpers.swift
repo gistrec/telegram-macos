@@ -37,7 +37,9 @@ public extension String {
     }
 
     var trimmed: String {
-        let spaces = CharacterSet.whitespacesAndNewlines, text = replacingOccurrences(of: "\u{2028}", with: "\n")
+        let spaces = CharacterSet.whitespacesAndNewlines
+        let hasLineSeparator = utf8.contains(0xE2) && unicodeScalars.contains("\u{2028}")
+        let text = hasLineSeparator ? replacingOccurrences(of: "\u{2028}", with: "\n") : self
         var rest = Substring(text.unicodeScalars.drop(while: spaces.contains))
         while let last = rest.indices.last, let space = rest.unicodeScalars[last...].firstIndex(where: spaces.contains) {
             rest = rest[..<space]
