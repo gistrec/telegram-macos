@@ -80,7 +80,7 @@ public enum LoomValueEncoder {
             if T.self == [Value].self { return (value as? [Value]).map(Value.list) }
             if T.self == String.self { return (value as? String).map(Value.string) }
             if T.self == Double.self { return (value as? Double).map(Value.double) }
-            if T.self == CGFloat.self { return (value as? CGFloat).map { .double(Double($0)) } }
+            if T.self == CGFloat.self { return (value as? CGFloat).map { .double(Double($0).rounded()) } }
             if T.self == Bool.self { return (value as? Bool).map(Value.bool) }
             if T.self == Int.self { return (value as? Int).map(Value.int) }
             if T.self == Int32.self { return (value as? Int32).map { .int(Int($0)) } }
