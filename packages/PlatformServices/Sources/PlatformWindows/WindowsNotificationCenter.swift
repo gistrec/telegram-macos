@@ -37,6 +37,7 @@ public final class WindowsNotificationCenter: DesktopNotifications {
     private let session = UUID().uuidString
     private var records: [Key: Record] = [:]
     private var lastNumber: UInt64 = 0
+    private var hasStarted = false
 
     public init(bus: WindowsToastBus, packagedSounds: [String: String] = [:], pictures: URL? = nil, isolate: ((@escaping () -> Void) -> Void)? = nil,
                 deliver: @escaping (@escaping () -> Void) -> Void = { DispatchQueue.main.async(execute: $0) }) {
@@ -45,11 +46,11 @@ public final class WindowsNotificationCenter: DesktopNotifications {
         self.pictures = WindowsToastPictures(folder: pictures)
         super.init(label: "org.telegram.windows-notifications", isolate: isolate, deliver: deliver)
         keep(bus.observe { [weak self] arguments, input in self?.onQueue { $0.respond(arguments, input) } })
-        onQueue {
-            $0.bus.removeAll()
-            $0.pictures.removeAll()
-        }
         withSetting { _ in }
+    }
+
+    public override weak var delegate: PlatformNotificationsDelegate? {
+        didSet { if delegate != nil { onQueue { $0.removeEarlierRun() } } }
     }
 
     public override func authorizationStatus(_ completion: @escaping (PlatformNotificationAuthorization) -> Void) {
@@ -97,6 +98,13 @@ public final class WindowsNotificationCenter: DesktopNotifications {
             center.setSupported(setting != .unavailable)
             center.dispatch { body(setting) }
         }
+    }
+
+    private func removeEarlierRun() {
+        guard !hasStarted else { return }
+        hasStarted = true
+        bus.removeAll()
+        pictures.removeAll()
     }
 
     private func show(_ request: PlatformNotificationRequest) throws -> PlatformDeliveredNotification {

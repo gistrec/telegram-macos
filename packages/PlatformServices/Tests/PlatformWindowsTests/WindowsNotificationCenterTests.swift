@@ -126,6 +126,15 @@ final class WindowsNotificationCenterTests: XCTestCase {
         XCTAssertEqual(delivered(), ["m2/1"])
     }
 
+    func testAProgramThatOnlyHandsItsLinksOverLeavesTheAlertsOfTheRunningOne() {
+        post("m1")
+        _ = WindowsNotificationCenter(bus: toasts, isolate: { $0() }, deliver: { $0() })
+        XCTAssertEqual(delivered(), ["m1/1"])
+        center.delegate = delegate
+        toasts.activate("m1")
+        XCTAssertEqual(delegate.log, ["delivered m1/1", "opened m1/1"])
+    }
+
     func testARefusedPostLeavesTheEarlierAlertAlone() {
         toasts.hidesList = true
         toasts.refuses = true

@@ -65,8 +65,9 @@ final class WindowsToastPictureTests: XCTestCase {
     func testFilesOfAnEarlierRunAreDeleted() {
         post("m1", dot)
         XCTAssertEqual(files().count, 1)
-        center = makeCenter()
-        XCTAssertTrue(post("m2", nil))
+        let delegate = Delegate(), next = makeCenter()
+        XCTAssertEqual(files().count, 1)
+        next.delegate = delegate
         XCTAssertEqual(files(), [])
     }
 
@@ -81,6 +82,11 @@ final class WindowsToastPictureTests: XCTestCase {
                                            isolate: { $0() }, deliver: { $0() })
         XCTAssertTrue(post("m3", dot))
         XCTAssertNil(logo("m3"))
+    }
+
+    private final class Delegate: PlatformNotificationsDelegate {
+        func platformNotificationDelivered(_ notification: PlatformDeliveredNotification) {}
+        func platformNotification(_ notification: PlatformDeliveredNotification, didReceive response: PlatformNotificationResponse) {}
     }
 
     private var dot: PlatformImage { picture(width: 1, height: 1, pixels: [1, 2, 3, 255]) }

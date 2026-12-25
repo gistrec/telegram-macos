@@ -26,7 +26,7 @@ open class DesktopNotifications: PlatformNotifications {
         init(_ body: @escaping () -> Void) { self.body = body }
     }
 
-    public weak var delegate: PlatformNotificationsDelegate?
+    open weak var delegate: PlatformNotificationsDelegate?
     private let isolate: (@escaping () -> Void) -> Void
     private let deliver: (@escaping () -> Void) -> Void
     private let lock = NSLock()
