@@ -21,7 +21,7 @@ struct DialledText {
     private static func plainDigits(_ text: String) -> String? {
         let digits = UInt8(ascii: "0")...UInt8(ascii: "9")
         let number = text.utf8.drop { $0 == UInt8(ascii: "+") }
-        guard number.allSatisfy({ digits.contains($0) || " -().".utf8.contains($0) }) else { return nil }
+        guard number.allSatisfy({ digits.contains($0) || " -().,".utf8.contains($0) }) else { return nil }
         return String(decoding: number.filter(digits.contains), as: UTF8.self)
     }
 
