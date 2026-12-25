@@ -29,6 +29,14 @@ final class LoginCodeTests: XCTestCase {
         XCTAssertEqual(hidden("Hello 👩🏽‍💻 world"), [])
     }
 
+    func testCodesEndWhereOtherCharactersBegin() {
+        XCTAssertEqual(hidden("12 1-2 -123- a_1234"), ["1-2", "123-", "a_1234"])
+        XCTAssertEqual(hidden("Code:  QWERT, code: QWER, code: Qwerty, code: qwErty"), ["qwErty"])
+        XCTAssertEqual(hidden("كود: \u{661}\u{662}\u{663}\u{664}, 𝟏𝟐𝟑"), ["\u{661}\u{662}\u{663}\u{664}", "𝟏𝟐𝟑"])
+        XCTAssertEqual(hidden(String(repeating: "a", count: 63) + "1"), [String(repeating: "a", count: 63) + "1"])
+        XCTAssertEqual(hidden(String(repeating: "a", count: 64) + "1"), [])
+    }
+
     func testRangesAreUTF16AndMerged() {
         let text = "👩🏽‍💻 code: A1B2C3D4"
         let ranges = loginCodeRanges(in: text)
