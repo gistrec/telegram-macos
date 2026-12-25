@@ -228,7 +228,7 @@ public enum LoomValueEncoder {
 
         func starts(like other: KeyOrder?, count: Int) -> Bool {
             guard let other else { return count == 0 }
-            for index in 0..<count where keys[index] != other.keys[index] { return false }
+            for index in 0..<count where index == 0 && keys[index] != other.keys[index] { return false }
             return true
         }
 
