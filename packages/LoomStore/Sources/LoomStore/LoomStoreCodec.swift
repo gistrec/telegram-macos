@@ -417,8 +417,7 @@ public enum LoomStoreCodec {
 
         private func repeats(_ name: Range<Int>) -> Bool {
             guard name.count <= end - offset else { return false }
-            for i in 0..<name.count where bytes[name.lowerBound + i] != bytes[offset + i] { return false }
-            return true
+            return name.isEmpty || bytes[name.lowerBound] == bytes[offset]
         }
     }
 }
