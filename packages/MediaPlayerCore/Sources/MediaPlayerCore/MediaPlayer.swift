@@ -866,11 +866,10 @@ public final class MediaPlayer {
         }
     }
     
-    public init(postbox: Postbox, userLocation: MediaResourceUserLocation, userContentType: MediaResourceUserContentType, reference: MediaResourceReference, streamable: Bool, video: Bool, preferSoftwareDecoding: Bool, isSeekable _: Bool = true, playAutomatically: Bool = false, enableSound: Bool, baseRate: Double = 1.0, volume: Float = cbrt(0.8), fetchAutomatically: Bool, playAndRecord: Bool = false, keepAudioSessionWhilePaused _: Bool = true, extractsAudioFeatures: Bool = false, isolateDecoder _: Bool = false, resourceSize: Int64? = nil, appliesContentFilter: Bool = true) {
+    public init(postbox: Postbox, userLocation: MediaResourceUserLocation, userContentType: MediaResourceUserContentType, reference: MediaResourceReference, streamable: Bool, video: Bool, preferSoftwareDecoding: Bool, isSeekable _: Bool = true, playAutomatically: Bool = false, enableSound: Bool, baseRate: Double = 1.0, volume: Float = cbrt(0.8), fetchAutomatically: Bool, playAndRecord: Bool = false, keepAudioSessionWhilePaused _: Bool = true, audioFeatureTap: (any MediaPlayerAudioTap)? = nil, isolateDecoder _: Bool = false, resourceSize: Int64? = nil, appliesContentFilter: Bool = true) {
         
         self.statusValue.set(MediaPlayerStatus(generationTimestamp: 0.0, duration: 0.0, dimensions: CGSize(), timestamp: 0.0, baseRate: baseRate, volume: volume, seekId: 0, status: .paused))
         
-        let audioFeatureTap = extractsAudioFeatures ? MediaPlayerAudioFeatureHooks.makeTap?() : nil
         self.audioFeatureTap = audioFeatureTap
         let statusValue = self.statusValue
         

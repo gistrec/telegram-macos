@@ -124,7 +124,6 @@ public struct PeerInfoUIHooks {
     public static func install(_ hooks: PeerInfoUIHooks) {
         assert(Thread.isMainThread, "PeerInfoUIHooks.install must be called on the main thread")
         _shared = hooks
-        MediaPlayerAudioFeatureHooks.install { MediaPlayerAudioFeatureTap() }
         AppActions.register(.featureOpenProfile) { openProfile($0, $1) }
         AppActions.register(.featureOpenProfileGifts) { openProfileGifts($0, $1) }
         AppActions.register(.featureForumAction) { performForumAction(context: $0, peerId: $1.0, view: $1.1, action: $1.2) }
