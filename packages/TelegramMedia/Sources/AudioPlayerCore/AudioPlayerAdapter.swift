@@ -20,7 +20,7 @@ final class APPlayerAdapter {
         let postbox = item.account.postbox
         let size = item.resource.size ?? 0
         ranges = postbox.mediaBox.resourceRangesStatus(item.resource) |> map { ($0, size) } |> deliverOnMainQueue
-        player = MediaPlayer(postbox: postbox, userLocation: item.userLocation, userContentType: .audio, reference: item.reference, streamable: streamable, video: false, preferSoftwareDecoding: false, enableSound: true, baseRate: state.baseRate, volume: state.volume, fetchAutomatically: false, extractsAudioFeatures: profile)
+        player = MediaPlayer(postbox: postbox, userLocation: item.userLocation, userContentType: .audio, reference: item.reference, streamable: streamable, video: false, preferSoftwareDecoding: false, enableSound: true, baseRate: state.baseRate, volume: state.volume, fetchAutomatically: false, audioFeatureTap: profile ? MediaPlayerAudioFeatureTap() : nil)
         player.actionAtEnd = .action { Queue.mainQueue().async(ended) }
     }
 
