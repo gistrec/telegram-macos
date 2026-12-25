@@ -129,7 +129,7 @@ public enum LoomValueEncoder {
         private mutating func follows(_ fits: ([String]) -> Bool) -> Bool {
             if fits(orders[place].keys) { return true }
             let written = orders[place].keys.prefix(values.count)
-            guard let next = orders[place...].firstIndex(where: { fits($0.keys) && $0.keys.starts(with: written) }) else {
+            guard let next = orders[place...].firstIndex(where: { fits($0.keys) && $0.keys.starts(with: written.prefix(1)) }) else {
                 pairs = Array(zip(written, values))
                 return false
             }
