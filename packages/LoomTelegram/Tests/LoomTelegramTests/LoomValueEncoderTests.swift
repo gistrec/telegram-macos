@@ -111,4 +111,45 @@ final class LoomValueEncoderTests: XCTestCase {
             XCTAssertEqual(context.codingPath.last?.intValue, 0)
         }
     }
+
+    private struct Row: Encodable {
+        let x: CGFloat, count: Int32, id: Int64?, scale: Float?, title: String?, omitted: CGFloat?
+        let value: Value, ready: [Value], twice: [Int??], frame: [[CGFloat]]
+    }
+
+    func testFieldsOfEveryCommonTypeKeepTheirValue() throws {
+        let row = Row(x: 12.75, count: .min, id: .max, scale: 0.1, title: "é", omitted: nil, value: .record(["a": .null]),
+                      ready: [.null, .int(3), .list([true])], twice: [.some(.some(4)), .some(.none), .none], frame: [[0.5, -0.0], []])
+        let expected: Value = .record([
+            "x": .double(12.75), "count": .int(-2_147_483_648), "id": .int(9_223_372_036_854_775_807), "scale": .double(Double(Float(0.1))), "title": "é",
+            "value": .record(["a": .null]), "ready": .list([.null, .int(3), .list([true])]), "twice": .list([.int(4), .null, .null]),
+            "frame": .list([.list([.double(0.5), .double(-0.0)]), .list([])]),
+        ])
+        XCTAssertEqual(try LoomValueEncoder.encode(row), expected)
+        XCTAssertEqual(try LoomValueEncoder.encode([row, row]), .list([expected, expected]))
+        XCTAssertEqual(try LoomValueEncoder.encode(["ready": [Value.null]]), .record(["ready": .list([.null])]))
+    }
+
+    private struct Failing: Encodable {
+        struct Failure: Error { let path: [String], indexes: [Int?] }
+
+        func encode(to encoder: any Encoder) throws {
+            var list = encoder.unkeyedContainer()
+            try list.encode(1)
+            let path = list.superEncoder().codingPath
+            throw Failure(path: path.map(\.stringValue), indexes: path.map(\.intValue))
+        }
+    }
+
+    func testPathsNameEveryIndex() {
+        XCTAssertThrowsError(try LoomValueEncoder.encode(["outer": [[Failing()]]])) { error in
+            guard let failure = error as? Failing.Failure else { return XCTFail("Unexpected error \(error)") }
+            XCTAssertEqual(failure.path, ["outer", "Index 0", "Index 0", "Index 1"])
+            XCTAssertEqual(failure.indexes, [nil, 0, 0, 1])
+        }
+        XCTAssertThrowsError(try LoomValueEncoder.encode([[1], [2, UInt64(Int.max) + 1]])) { error in
+            guard case let EncodingError.invalidValue(_, context) = error else { return XCTFail("Unexpected error \(error)") }
+            XCTAssertEqual(context.codingPath.map(\.stringValue), ["Index 1", "Index 1"])
+        }
+    }
 }

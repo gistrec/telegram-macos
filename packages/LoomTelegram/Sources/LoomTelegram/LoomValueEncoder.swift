@@ -1,3 +1,4 @@
+import Foundation
 import LoomCore
 
 extension Value: @retroactive Encodable {
@@ -59,23 +60,33 @@ public enum LoomValueEncoder {
             if let key { fields?.append((key, value)) } else { elements?.append(value) }
         }
 
-        func converted<T: Encodable>(_ value: T, key: (any CodingKey)?) throws -> Value {
+        func converted<T: Encodable>(_ value: T, key: @autoclosure () -> (any CodingKey)?) throws -> Value {
+            if let known = plain(value) { return known }
             switch value {
-            case let value as Value: return value
-            case let string as String: return .string(string)
-            case let double as Double: return .double(double)
-            case let flag as Bool: return .bool(flag)
-            case let float as Float: return .double(Double(float))
             case let integer as any BinaryInteger:
                 guard let exact = Int(exactly: integer) else {
-                    throw EncodingError.invalidValue(value, .init(codingPath: codingPath + (key.map { [$0] } ?? []), debugDescription: "Integer is outside Loom's Int range"))
+                    throw EncodingError.invalidValue(value, .init(codingPath: codingPath + (key().map { [$0] } ?? []), debugDescription: "Integer is outside Loom's Int range"))
                 }
                 return .int(exact)
             default:
-                let node = Node(parent: self, key: key)
+                let node = Node(parent: self, key: key())
                 try value.encode(to: node)
                 return node.value
             }
+        }
+
+        private func plain<T>(_ value: T) -> Value? {
+            if T.self == Value.self { return value as? Value }
+            if T.self == [Value].self { return (value as? [Value]).map(Value.list) }
+            if T.self == String.self { return (value as? String).map(Value.string) }
+            if T.self == Double.self { return (value as? Double).map(Value.double) }
+            if T.self == CGFloat.self { return (value as? CGFloat).map { .double(Double($0)) } }
+            if T.self == Bool.self { return (value as? Bool).map(Value.bool) }
+            if T.self == Int.self { return (value as? Int).map(Value.int) }
+            if T.self == Int32.self { return (value as? Int32).map { .int(Int($0)) } }
+            if T.self == Int64.self { return (value as? Int64).map { .int(Int($0)) } }
+            if T.self == Float.self { return (value as? Float).map { .double(Double($0)) } }
+            return nil
         }
     }
 
@@ -110,10 +121,11 @@ public enum LoomValueEncoder {
     }
 
     private struct PathKey: CodingKey {
-        let stringValue: String
-        let intValue: Int?
+        private let name: String, index: Int
+        var stringValue: String { index < 0 ? name : "Index \(index)" }
+        var intValue: Int? { index < 0 ? nil : index }
 
-        init(stringValue: String) { (self.stringValue, intValue) = (stringValue, nil) }
-        init(intValue: Int) { (stringValue, self.intValue) = ("Index \(intValue)", intValue) }
+        init(stringValue: String) { (name, index) = (stringValue, -1) }
+        init(intValue: Int) { (name, index) = ("", intValue) }
     }
 }
