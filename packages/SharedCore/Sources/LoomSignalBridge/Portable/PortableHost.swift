@@ -173,7 +173,7 @@ final class PortableEvent: PlatformInputEvent, LoomInputEvent {
     }
 }
 
-open class PortableWindow: LoomPresentedWindow, DocumentWindow, DialogWindow, DesktopWindow, PlatformTrackedWindow {
+open class PortableWindow: LoomPresentedWindow, DocumentWindow, DialogWindow, DesktopWindow {
     public static var commands: (PlatformInputEvent) -> [String] = { _ in [] }
     public weak var rootController: LoomController?
     public var copyhandler: (() -> Void)?
@@ -202,7 +202,6 @@ open class PortableWindow: LoomPresentedWindow, DocumentWindow, DialogWindow, De
             watch(name, of: self) { [weak self] in
                 self.map { $0.key.set($0.isKeyWindow) }
                 self?.announce(event)
-                self?.track(event == .windowDidBecomeKey ? .raised : .changed)
             }
         } + [watch(LoomHostView.frameDidChangeNotification, of: root) { [weak self] in self?.announce(.windowDidResize) }]
     }
@@ -222,8 +221,6 @@ open class PortableWindow: LoomPresentedWindow, DocumentWindow, DialogWindow, De
     }
 
     private func announce(_ event: PlatformApplicationEvent) { NotificationCenter.default.post(name: Platform.current.application.notification(event), object: self) }
-
-    private func track(_ change: PlatformWindowChange) { Platform.current.application.track(self, change) }
 
     private var input: LoomViewInput? { focusTarget as? LoomViewInput }
     private var editor: LoomDocumentTextInput? { focusedTextInput?.documentTextInput }
@@ -245,7 +242,6 @@ open class PortableWindow: LoomPresentedWindow, DocumentWindow, DialogWindow, De
     open override func shownChanged(_ isShown: Bool) {
         if !isShown { isKeyWindow = false }
         shown.set(isShown)
-        track(isShown ? .raised : .changed)
         for child in attached { isShown ? child.orderFront(nil) : child.orderOut(nil) }
     }
 
@@ -288,7 +284,6 @@ open class PortableWindow: LoomPresentedWindow, DocumentWindow, DialogWindow, De
         announce(.windowWillClose)
         attached.forEach { $0.close() }
         closeModals?(self)
-        track(.closing)
     }
 
     public override func orderFrontRegardless() { orderFront(nil) }

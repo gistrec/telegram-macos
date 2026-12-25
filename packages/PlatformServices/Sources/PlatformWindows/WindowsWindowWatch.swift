@@ -44,9 +44,17 @@ public final class WindowsWindowWatch {
         }
     }
 
+    private struct Observer {
+        let events: [PlatformWindowEvent]
+        let handler: (PlatformWindowEvent) -> Void
+    }
+
     private var current: Snapshot
     private var pending: Snapshot?
-    private let observers = PlatformWindowObservers()
+    private var delivering = false
+    private var closed = false
+    private var observers: [Int: Observer] = [:]
+    private var nextID = 0
     private var native: PlatformObservation?
     var controls: (setEnabled: (Bool) -> Bool, focus: () -> Void)?
     private(set) var lastFocus: UInt64 = 0
@@ -56,10 +64,14 @@ public final class WindowsWindowWatch {
         noteFocus()
     }
 
-    public var state: PlatformWindowState { observers.isClosed ? PlatformWindowState() : current.state }
+    public var state: PlatformWindowState { closed ? PlatformWindowState() : current.state }
 
     public func observe(_ events: [PlatformWindowEvent], _ handler: @escaping (PlatformWindowEvent) -> Void) -> PlatformObservation {
-        observers.add(events, handler)
+        guard !closed, !events.isEmpty else { return PlatformBlockObservation {} }
+        nextID += 1
+        let id = nextID
+        observers[id] = Observer(events: events, handler: handler)
+        return PlatformBlockObservation { [weak self] in _ = self?.observers.removeValue(forKey: id) }
     }
 
     public func setEnabled(_ enabled: Bool) -> Bool { controls?.setEnabled(enabled) ?? false }
@@ -70,31 +82,51 @@ public final class WindowsWindowWatch {
     }
 
     func update(_ snapshot: Snapshot) {
-        guard !observers.isClosed else { return }
+        guard !closed else { return }
         pending = snapshot
-        observers.deliver(advance)
+        drain()
     }
 
     func close() {
-        guard !observers.isClosed else { return }
-        observers.close()
+        guard !closed else { return }
+        closed = true
         controls = nil
         pending = nil
         native?.cancel()
         native = nil
-        observers.deliver(advance)
+        drain()
     }
 
-    private func advance() -> [PlatformWindowEvent]? {
+    private func drain() {
+        guard !delivering else { return }
+        delivering = true
+        defer { delivering = false }
         while let next = pending {
             pending = nil
             let previous = current
             guard next != previous else { continue }
             current = next
-            if previous.state.isKey != next.state.isKey { noteFocus() }
-            return next.state.events(since: previous.state) + (previous.dpi == next.dpi ? [] : [.scale])
+            let ids = observers.keys.sorted()
+            if previous.state.isKey != next.state.isKey {
+                noteFocus()
+                send(.focus, to: ids)
+            }
+            if previous.state.isMinimized != next.state.isMinimized { send(.minimization, to: ids) }
+            if previous.state.isVisible != next.state.isVisible { send(.occlusion, to: ids) }
+            if previous.dpi != next.dpi { send(.scale, to: ids) }
         }
-        return nil
+        if closed {
+            send(.close, to: observers.keys.sorted())
+            var retired: [Int: Observer] = [:]
+            swap(&observers, &retired)
+        }
+    }
+
+    private func send(_ event: PlatformWindowEvent, to ids: [Int]) {
+        for id in ids {
+            if closed && event != .close { return }
+            if let observer = observers[id], observer.events.contains(event) { observer.handler(event) }
+        }
     }
 }
 
