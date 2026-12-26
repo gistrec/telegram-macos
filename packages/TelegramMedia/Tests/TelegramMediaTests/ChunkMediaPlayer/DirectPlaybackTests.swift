@@ -1,5 +1,5 @@
-#if canImport(AVFoundation)
 import AccountTestSupport
+#if canImport(AVFoundation)
 import AVFoundation
 #endif
 import Postbox
