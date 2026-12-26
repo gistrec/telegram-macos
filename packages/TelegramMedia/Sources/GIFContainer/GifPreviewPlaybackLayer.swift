@@ -49,6 +49,8 @@ public final class GifPreviewPlaybackLayer: LoomLayerProvider {
     public let nativeContent: LoomHostLayer = SimpleLayer()
     public let playsMedia = true
     public let playbackVisibleAncestorID: String?
+    public var picture: LoomPixelImage? { thumbnail.image ?? thumbnailImage }
+    private let inPicker: Bool
     private let thumbnail = LoomImageLoad()
     private let account: Account
     private let reference: FileMediaReference
@@ -61,16 +63,19 @@ public final class GifPreviewPlaybackLayer: LoomLayerProvider {
     private var clock: LoomFrameLink?
     private var start: DispatchWorkItem?
     private var release: DispatchWorkItem?
+    private var windowObservation: PlatformObservation?
     private var thumbnailImage: LoomPixelImage?
     private var didRender = false
     private var isPlayable = false
+    private var mayStart: Bool { inPicker || host?.hostWindow?.isKeyWindow == true }
     #if DEBUG
     public private(set) var labEnqueuedFrames = 0
     #endif
 
-    public init(account: Account, reference: FileMediaReference, playbackVisibleAncestorID: String? = nil) {
-        (self.account, self.reference, self.playbackVisibleAncestorID) = (account, reference, playbackVisibleAncestorID)
+    public init(account: Account, reference: FileMediaReference, playbackVisibleAncestorID: String? = nil, inPicker: Bool = false) {
+        (self.account, self.reference, self.playbackVisibleAncestorID, self.inPicker) = (account, reference, playbackVisibleAncestorID, inPicker)
         if #available(macOS 10.15, *) { layer.cornerCurve = .continuous }
+        layer.masksToBounds = true
         layer.addSublayer(thumbnail.layer)
     }
 
@@ -86,15 +91,14 @@ public final class GifPreviewPlaybackLayer: LoomLayerProvider {
 
     public func update(_ element: Element, size: CGSize, scale: CGFloat, space: LoomColorSpace, theme: LoomTheme) {
         layer.cornerRadius = { if case let .record(c) = element.style.corners, let r = c["all"]?.asFiniteDouble { return CGFloat(r) }; return element.style.cornerRadius }()
-        layer.masksToBounds = layer.cornerRadius > 0
         guard size.width > 0, size.height > 0, size != self.size || scale != self.scale else { return }
         let bounds = CGRect(origin: .zero, size: size)
         thumbnail.layer.frame = bounds
         movie?.display.layer.frame = bounds
         let arguments = TransformImageArguments(corners: LoomImageOptions(radius: 0), imageSize: (reference.media.dimensions?.size ?? size).aspectFilled(size), boundingSize: size)
-        if !didRender {
+        if inPicker || !didRender {
             thumbnail.display(chatMessageVideo(account: account, fileReference: reference, scale: scale, autoFetchFullSize: true), arguments: arguments, cached: cachedMedia(media: reference.media, arguments: arguments, scale: scale), clear: self.size == .zero, cacheImage: { [reference] result in
-                cacheMedia(result, media: reference.media, arguments: arguments, scale: System.backingScale)
+                cacheMedia(result, media: reference.media, arguments: arguments, scale: scale)
             })
         }
         if self.size == .zero { fetch.set(fetchedMediaResource(mediaBox: account.postbox.mediaBox, userLocation: reference.userLocation, userContentType: reference.userContentType, reference: reference.resourceReference(reference.media.resource), statsCategory: .file).start()) }
@@ -103,12 +107,12 @@ public final class GifPreviewPlaybackLayer: LoomLayerProvider {
 
     public func setPlayable(_ playable: Bool) {
         isPlayable = playable
-        if playable, host?.hostWindow?.isKeyWindow == true {
+        if playable, mayStart {
             guard clock == nil, start == nil else { return }
             let start = DispatchWorkItem { [weak self] in
                 guard let self else { return }
                 self.start = nil
-                guard self.isPlayable, let host = self.host, host.hostWindow?.isKeyWindow == true, !host.exposedBounds.isEmpty else { return }
+                guard self.isPlayable, self.mayStart, self.host?.exposedBounds.isEmpty == false else { return }
                 self.startMovie()
             }
             self.start = start
@@ -125,11 +129,13 @@ public final class GifPreviewPlaybackLayer: LoomLayerProvider {
             }
             self.release = release
             DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: release)
+            if inPicker { windowObservation = host?.observeHostWindow { [weak self] in if $0 == nil, self?.clock == nil { self?.removeMovie() } } }
         }
     }
 
     private func startMovie() {
         release?.cancel(); release = nil
+        thumbnail.noteDisplay()
         if movie == nil {
             let display = takeSampleBufferLayer()
             display.video?.gravity = .resizeAspectFill
