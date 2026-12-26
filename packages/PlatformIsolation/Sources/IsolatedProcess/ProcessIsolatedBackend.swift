@@ -61,7 +61,6 @@ private final class ProcessIsolatedLink: IsolatedConnection {
     private let lock = NSLock()
     private var events: ((IsolatedConnectionEvent) -> Void)?
     private var process: isolated_process?
-    private var cpuLimit = Int64.max
 
     init(cpuSeconds: Int32, blamesCrashes: Bool, events: @escaping (IsolatedConnectionEvent) -> Void) {
         self.cpuSeconds = cpuSeconds
@@ -79,13 +78,8 @@ private final class ProcessIsolatedLink: IsolatedConnection {
                 self.process = process
                 return self.events != nil
             }
-            let watchdog = DispatchSource.makeTimerSource(queue: writer)
-            watchdog.setEventHandler { [self] in if isolated_process_is_over_cpu(process, cpuLimit) != 0 { stop() } }
-            watchdog.schedule(deadline: .now() + 1, repeating: 1)
-            watchdog.resume()
             writer.resume()
             if isWanted { relay(process) }
-            watchdog.cancel()
             stop()
             isolated_process_wait(process)
             if blamesCrashes { culprit = isolated_process_culprit(process) }
@@ -115,7 +109,7 @@ private final class ProcessIsolatedLink: IsolatedConnection {
     func send(_ frame: Data) {
         writer.async { [self] in
             guard let process = lock.withLock({ self.process }) else { return }
-            cpuLimit = isolated_process_allow_cpu(process, cpuSeconds)
+            isolated_process_allow_cpu(process, cpuSeconds)
             if !process.write(frame) { stop() }
         }
     }

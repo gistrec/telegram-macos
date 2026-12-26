@@ -72,9 +72,7 @@ isolated_process isolated_process_launch(const char *program, int32_t cpu_second
 
 int32_t isolated_process_is_contained(isolated_process process) { return 1; }
 
-int64_t isolated_process_allow_cpu(isolated_process process, int32_t seconds) { return 0; }
-
-int32_t isolated_process_is_over_cpu(isolated_process process, int64_t limit) { return 0; }
+void isolated_process_allow_cpu(isolated_process process, int32_t seconds) {}
 
 void isolated_process_kill(isolated_process process) {
     shutdown((int)process.input, SHUT_RDWR);

@@ -285,14 +285,11 @@ isolated_process isolated_process_launch_window(const char *program, int32_t cpu
 
 int32_t isolated_process_is_contained(isolated_process process) { return is_contained(handle_of(process.process), handle_of(process.job)); }
 
-int64_t isolated_process_allow_cpu(isolated_process process, int32_t seconds) {
+void isolated_process_allow_cpu(isolated_process process, int32_t seconds) {
     JOBOBJECT_BASIC_ACCOUNTING_INFORMATION used;
-    if (!QueryInformationJobObject(handle_of(process.job), JobObjectBasicAccountingInformation, &used, sizeof(used), NULL)) return 0;
+    if (!QueryInformationJobObject(handle_of(process.job), JobObjectBasicAccountingInformation, &used, sizeof(used), NULL)) return;
     limit_job(handle_of(process.job), used.TotalUserTime.QuadPart + (int64_t)seconds * 10000000);
-    return 0;
 }
-
-int32_t isolated_process_is_over_cpu(isolated_process process, int64_t limit) { return 0; }
 
 void isolated_process_kill(isolated_process process) {
     TerminateJobObject(handle_of(process.job), EXIT_FAILURE);
@@ -311,7 +308,7 @@ uint64_t isolated_process_culprit(isolated_process process) {
 }
 
 void isolated_process_close(isolated_process process) {
-    stop_watching((PTP_TIMER)(intptr_t)process.memory_watch);
+    stop_watching((PTP_TIMER)(intptr_t)process.watch);
     CloseHandle(handle_of(process.input));
     CloseHandle(handle_of(process.output));
     CloseHandle(handle_of(process.report));
