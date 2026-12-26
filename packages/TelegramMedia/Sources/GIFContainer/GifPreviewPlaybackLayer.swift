@@ -49,6 +49,7 @@ public final class GifPreviewPlaybackLayer: LoomLayerProvider {
     public let nativeContent: LoomHostLayer = SimpleLayer()
     public let playsMedia = true
     public let playbackVisibleAncestorID: String?
+    public var picture: LoomPixelImage? { thumbnail.image ?? thumbnailImage }
     private let thumbnail = LoomImageLoad()
     private let account: Account
     private let reference: FileMediaReference
@@ -64,6 +65,7 @@ public final class GifPreviewPlaybackLayer: LoomLayerProvider {
     private var thumbnailImage: LoomPixelImage?
     private var didRender = false
     private var isPlayable = false
+    private var mayStart: Bool { playbackVisibleAncestorID == nil || host?.hostWindow?.isKeyWindow == true }
     #if DEBUG
     public private(set) var labEnqueuedFrames = 0
     #endif
@@ -94,7 +96,7 @@ public final class GifPreviewPlaybackLayer: LoomLayerProvider {
         let arguments = TransformImageArguments(corners: LoomImageOptions(radius: 0), imageSize: (reference.media.dimensions?.size ?? size).aspectFilled(size), boundingSize: size)
         if !didRender {
             thumbnail.display(chatMessageVideo(account: account, fileReference: reference, scale: scale, autoFetchFullSize: true), arguments: arguments, cached: cachedMedia(media: reference.media, arguments: arguments, scale: scale), clear: self.size == .zero, cacheImage: { [reference] result in
-                cacheMedia(result, media: reference.media, arguments: arguments, scale: System.backingScale)
+                cacheMedia(result, media: reference.media, arguments: arguments, scale: scale)
             })
         }
         if self.size == .zero { fetch.set(fetchedMediaResource(mediaBox: account.postbox.mediaBox, userLocation: reference.userLocation, userContentType: reference.userContentType, reference: reference.resourceReference(reference.media.resource), statsCategory: .file).start()) }
@@ -103,12 +105,12 @@ public final class GifPreviewPlaybackLayer: LoomLayerProvider {
 
     public func setPlayable(_ playable: Bool) {
         isPlayable = playable
-        if playable, host?.hostWindow?.isKeyWindow == true {
+        if playable, mayStart {
             guard clock == nil, start == nil else { return }
             let start = DispatchWorkItem { [weak self] in
                 guard let self else { return }
                 self.start = nil
-                guard self.isPlayable, let host = self.host, host.hostWindow?.isKeyWindow == true, !host.exposedBounds.isEmpty else { return }
+                guard self.isPlayable, self.mayStart, self.playbackVisibleAncestorID == nil || self.host?.exposedBounds.isEmpty == false else { return }
                 self.startMovie()
             }
             self.start = start

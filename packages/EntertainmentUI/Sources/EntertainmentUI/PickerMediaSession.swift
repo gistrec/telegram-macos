@@ -19,6 +19,7 @@ public final class PickerMediaSession: LoomBoundLibrary, LoomAppDataHost {
     private let lifecycle: EmojiesDataLifecycle
     private var requests = DisposableDict<String>()
     private var gifFiles = GifPickerFiles<TelegramMediaFile>()
+    private var players: [String: Weak<GifPreviewPlaybackLayer>] = [:]
 
     public init?(_ arguments: LoomScreenArguments) {
         guard let context = arguments.context, let chat: StickersPanelChat = arguments.native("chat") else { return nil }
@@ -90,8 +91,11 @@ public final class PickerMediaSession: LoomBoundLibrary, LoomAppDataHost {
 
     public func bind(_ screen: inout LoomScreenConfiguration) {
         screen.media = { [weak self] element, _ in
-            guard let self else { return nil }
-            return gifFiles.media(element.style.image).map { AnimationPlayback(context: self.context, file: $0) }
+            guard let self, let file = gifFiles.media(element.style.image) else { return nil }
+            let player = GifPreviewPlaybackLayer(account: context.account, reference: .savedGif(media: file))
+            players = players.filter { $1.value != nil }
+            players[element.style.id] = Weak(player)
+            return AnimationPlayback(player)
         }
     }
 
@@ -124,7 +128,7 @@ public final class PickerMediaSession: LoomBoundLibrary, LoomAppDataHost {
                 }
                 let scheduled = args[2].isTruthy
                 if !scheduled, let interaction = chat.chatInteraction, let cell {
-                    interaction.sendFlight?.launch(from: cell, cell.layer, mediaId: file.fileId)
+                    interaction.sendFlight?.launch(from: cell, cell.layer, picture: players[id]?.value?.picture, mediaId: file.fileId)
                 }
                 chat.interactions?.sendGIF(file, args[1].isTruthy, scheduled)
                 screen.handle("sent", [true])
@@ -151,26 +155,34 @@ public final class PickerMediaSession: LoomBoundLibrary, LoomAppDataHost {
 }
 
 private final class AnimationPlayback: EntertainmentHostedPageControl, LoomNativePlaybackControl {
-    private let gif = GIFContainer()
-    private let context: any AccountContextProtocol
-    private let reference: FileMediaReference
-    private var size: NSSize = .zero
+    private let player: GifPreviewPlaybackLayer
+    private let slot = LoomLayerSlot()
+    private var isPlayable = false
+    private var size: CGSize = .zero
 
     override var followsAncestorMotion: Bool { false }
 
-    init(context: any AccountContextProtocol, file: TelegramMediaFile) {
-        self.context = context
-        reference = .savedGif(media: file)
-        super.init(hosting: gif.player.slot.view)
+    init(_ player: GifPreviewPlaybackLayer) {
+        self.player = player
+        super.init(hosting: slot.view)
+        slot.view.layer?.addSublayer(player.layer)
+        player.attached(to: slot.view)
+        slot.onMove = { [weak self] changed in if changed { self?.play() } }
     }
 
-    func setPlayable(_ playable: Bool) { gif.setPlayable(playable) }
+    func setPlayable(_ playable: Bool) {
+        isPlayable = playable
+        play()
+    }
+
+    private func play() { player.setPlayable(isPlayable && slot.view.window != nil) }
 
     override func update(_ element: Element, theme: LoomTheme, animated: Bool) {
         let size = element.frame.size
         guard size.width > 0, size.height > 0, size != self.size else { return }
         self.size = size
-        gif.update(with: reference, size: size, context: context)
+        player.layer.frame = CGRect(origin: .zero, size: size)
+        player.update(element, size: size, scale: slot.view.backingScaleFactor, space: LoomRasterSpace.sRGB, theme: theme)
     }
 }
 
