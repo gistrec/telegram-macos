@@ -275,7 +275,7 @@ public final class ChatLoomBubbleImages {
             super.init(playsMedia: false)
             layer.masksToBounds = true
             let label = LoomCoreTextBackend.Label(text, font: LoomFont.systemFont(ofSize: max(1, min(size.width, size.height) - 1)), color: .black)
-            layer.contents = label.picture(size: size, at: CGPoint(x: (size.width - label.size.width) / 2, y: (size.height - label.size.height) / 2), scale: System.backingScale)
+            _ = label
         }
 
         func show(_ image: LoomPixelImage) {
