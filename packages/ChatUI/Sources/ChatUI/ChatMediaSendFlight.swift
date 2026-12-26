@@ -5,7 +5,6 @@ import PlatformServices; import Colors
 import LoomCore
 import LoomUI
 import Postbox
-import TelegramMedia
 import TelegramUtils
 
 public struct ChatMediaSendFlightSource {
@@ -23,9 +22,9 @@ public struct ChatMediaSendFlightSource {
         self.screenRect = window?.convertToScreen(rect)
     }
 
-    public init?(view: PlatformHost, rect: NSRect, sourceLayer: LoomHostLayer?, isOwnLayer: Bool = false, capture: @autoclosure () -> LoomPixelImage?) {
+    public init?(view: PlatformHost, rect: NSRect, sourceLayer: LoomHostLayer?, isOwnLayer: Bool = false, picture: LoomPixelImage? = nil, capture: @autoclosure () -> LoomPixelImage?) {
         guard let window = view.hostWindow, rect.width >= 1, rect.height >= 1 else { return nil }
-        var image = GifPlayerBuffer.snapshot(for: sourceLayer)
+        var image = picture
         if image == nil, !isOwnLayer, let sourceLayer {
             image = LoomLayerSnapshot.image(of: sourceLayer, native: sourceLayer is InlineStickerItemLayer ? (window.backingScaleFactor, deviceColorSpace) : nil)
         }
@@ -57,8 +56,8 @@ public final class ChatMediaSendFlight: ChatSendFlight {
                                             conceals: source.sourceLayer), in: window)
     }
 
-    public func launch(from view: LoomPlatformView, _ layer: LoomHostLayer?, mediaId: MediaId) {
-        guard let source = ChatMediaSendFlightSource(view: view, rect: view.bounds, sourceLayer: layer, capture: nil) else { return }
+    public func launch(from view: LoomPlatformView, _ rect: CGRect, _ layer: LoomHostLayer?, picture: LoomPixelImage?, mediaId: MediaId) {
+        guard let source = ChatMediaSendFlightSource(view: view, rect: rect, sourceLayer: layer, picture: picture, capture: nil) else { return }
         launch(source, mediaId: mediaId)
     }
 
