@@ -20,6 +20,7 @@ public final class PickerMediaSession: LoomBoundLibrary, LoomAppDataHost {
     private var requests = DisposableDict<String>()
     private let categories = MetaDisposable()
     private var gifFiles = GifPickerFiles<TelegramMediaFile>()
+    private var players: [String: Weak<GifPreviewPlaybackLayer>] = [:]
 
     public init?(_ arguments: LoomScreenArguments) {
         guard let context = arguments.context, let chat: StickersPanelChat = arguments.native("chat") else { return nil }
@@ -92,10 +93,13 @@ public final class PickerMediaSession: LoomBoundLibrary, LoomAppDataHost {
     }
 
     public func bind(_ screen: inout LoomScreenConfiguration) {
-        screen.layers = { [context] in StickerGridMedia.categoryLayer($0, context: context) }
-        screen.media = { [weak self] element, _ in
+        screen.layers = { [weak self] element in
             guard let self else { return nil }
-            return gifFiles.media(element.style.image).map { AnimationPlayback(context: self.context, file: $0) }
+            guard let file = gifFiles.media(element.style.image) else { return StickerGridMedia.categoryLayer(element, context: context) }
+            let player = GifPreviewPlaybackLayer(account: context.account, reference: .savedGif(media: file))
+            players = players.filter { $1.value != nil }
+            players[element.style.id] = Weak(player)
+            return player
         }
     }
 
@@ -123,15 +127,15 @@ public final class PickerMediaSession: LoomBoundLibrary, LoomAppDataHost {
             case "scrollToTop": screen.pageScrollToTop(animated: true, completion: { _ in })
             case "sendMedia":
                 guard args.count == 3, let file = gifFiles.file(id) else { screen.handle("sent", [false]); return }
-                let cell = view.element(id: id).flatMap { view.nativeView(for: $0) }
+                let cell = view.element(id: id).map { view.rect(of: $0) }
                 if let slowMode = chat.chatInteraction?.presentationSlowMode, slowMode.hasLocked {
-                    showSlowModeTimeoutTooltip(slowMode, at: .init(view: cell ?? view, rect: (cell ?? view).bounds))
+                    showSlowModeTimeoutTooltip(slowMode, at: .init(view: view, rect: cell ?? view.bounds))
                     screen.handle("sent", [false])
                     return
                 }
                 let scheduled = args[2].isTruthy
-                if !scheduled, let interaction = chat.chatInteraction, let cell {
-                    interaction.sendFlight?.launch(from: cell, cell.layer, mediaId: file.fileId)
+                if !scheduled, let interaction = chat.chatInteraction, let cell, let player = players[id]?.value {
+                    interaction.sendFlight?.launch(from: view, cell, player.nativeContent, picture: player.picture, mediaId: file.fileId)
                 }
                 chat.interactions?.sendGIF(file, args[1].isTruthy, scheduled)
                 screen.handle("sent", [true])
@@ -154,30 +158,6 @@ public final class PickerMediaSession: LoomBoundLibrary, LoomAppDataHost {
             default: break
             }
         }
-    }
-}
-
-private final class AnimationPlayback: EntertainmentHostedPageControl, LoomNativePlaybackControl {
-    private let gif = GIFContainer()
-    private let context: any AccountContextProtocol
-    private let reference: FileMediaReference
-    private var size: NSSize = .zero
-
-    override var followsAncestorMotion: Bool { false }
-
-    init(context: any AccountContextProtocol, file: TelegramMediaFile) {
-        self.context = context
-        reference = .savedGif(media: file)
-        super.init(hosting: gif.player.slot.view)
-    }
-
-    func setPlayable(_ playable: Bool) { gif.setPlayable(playable) }
-
-    override func update(_ element: Element, theme: LoomTheme, animated: Bool) {
-        let size = element.frame.size
-        guard size.width > 0, size.height > 0, size != self.size else { return }
-        self.size = size
-        gif.update(with: reference, size: size, context: context)
     }
 }
 
