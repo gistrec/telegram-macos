@@ -1,4 +1,5 @@
 import AppAnalytics; import ChatInputText; import LoomUI; import PlatformServices
+import LoomCore
 import SwiftSignalKit
 import TelegramCore
 import Postbox
@@ -44,7 +45,7 @@ public protocol ChatInteractionProtocol: AnyObject {
 }
 
 public protocol ChatSendFlight: AnyObject {
-    func launch(from view: LoomPlatformView, _ layer: LoomHostLayer?, mediaId: MediaId)
+    func launch(from view: LoomPlatformView, _ rect: CGRect, _ layer: LoomHostLayer?, picture: LoomPixelImage?, mediaId: MediaId)
     func launch(from view: LoomView, rect: CGRect)
 }
 
