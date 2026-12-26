@@ -58,6 +58,15 @@ static _Noreturn void become_helper(const char *program, int channel, int report
     _exit(EXIT_FAILURE);
 }
 
+static void end_helper(union sigval helper) { kill(helper.sival_int, SIGKILL); }
+
+static int watch_cpu(pid_t helper, timer_t *watch) {
+    clockid_t clock;
+    struct sigevent event = { .sigev_notify = SIGEV_THREAD, .sigev_value.sival_int = helper, .sigev_notify_function = end_helper };
+    int failure = clock_getcpuclockid(helper, &clock);
+    return failure ? failure : timer_create(clock, &event, watch) ? errno : 0;
+}
+
 isolated_process isolated_process_launch(const char *program, int32_t cpu_seconds) {
     isolated_process process = { -1, -1, -1, -1, 0, .report = -1 };
     int channel[2], report[2];
@@ -73,14 +82,17 @@ isolated_process isolated_process_launch(const char *program, int32_t cpu_second
     }
     pid_t parent = getpid(), child = fork();
     if (child == 0) become_helper(program, channel[1], report[1], parent, cpu_seconds);
-    if (child < 0) {
-        process.failure = errno;
+    timer_t watch = NULL;
+    process.failure = child < 0 ? errno : watch_cpu(child, &watch);
+    if (process.failure) {
+        if (child > 0 && !kill(child, SIGKILL)) waitpid(child, NULL, 0);
         close(channel[0]);
         close(report[0]);
     } else {
         process.process = child;
         process.input = process.output = channel[0];
         process.report = report[0];
+        process.watch = (intptr_t)watch;
     }
     close(channel[1]);
     close(report[1]);
@@ -109,20 +121,15 @@ int32_t isolated_process_is_contained(isolated_process process) {
         && isolated_process_status_value(path, "NoNewPrivs:") == 1;
 }
 
-static int64_t cpu_seconds_used(isolated_process process) {
+void isolated_process_allow_cpu(isolated_process process, int32_t seconds) {
     clockid_t clock;
     struct timespec used;
-    if (clock_getcpuclockid((pid_t)process.process, &clock) || clock_gettime(clock, &used)) return -1;
-    return (int64_t)used.tv_sec;
+    if (clock_getcpuclockid((pid_t)process.process, &clock) || clock_gettime(clock, &used)) return;
+    struct rlimit value = { (rlim_t)used.tv_sec + 1 + (rlim_t)seconds, RLIM_INFINITY };
+    struct itimerspec end = { .it_value.tv_sec = (time_t)value.rlim_cur + 1 };
+    prlimit((pid_t)process.process, RLIMIT_CPU, &value, NULL);
+    timer_settime((timer_t)process.watch, TIMER_ABSTIME, &end, NULL);
 }
-
-int64_t isolated_process_allow_cpu(isolated_process process, int32_t seconds) {
-    int64_t used = cpu_seconds_used(process);
-    struct rlimit value = { (rlim_t)used + 1 + (rlim_t)seconds, RLIM_INFINITY };
-    return used < 0 || prlimit((pid_t)process.process, RLIMIT_CPU, &value, NULL) ? 0 : (int64_t)value.rlim_cur;
-}
-
-int32_t isolated_process_is_over_cpu(isolated_process process, int64_t limit) { return cpu_seconds_used(process) > limit; }
 
 void isolated_process_kill(isolated_process process) { kill((pid_t)process.process, SIGKILL); }
 
@@ -139,6 +146,7 @@ int32_t isolated_process_end_status(isolated_process process, int32_t *signal) {
 }
 
 void isolated_process_close(isolated_process process) {
+    timer_delete((timer_t)process.watch);
     while (waitpid((pid_t)process.process, NULL, 0) < 0 && errno == EINTR) {}
     close((int)process.input);
     close((int)process.report);
