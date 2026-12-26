@@ -31,6 +31,27 @@ final class ChatLoomBubbleImagesTests: XCTestCase {
                                      cache: { _ in }, fetch: fetch)
     }
 
+    #if !canImport(AppKit)
+    func testAReactionShowsItsEmojiUntilThePictureArrives() throws {
+        final class TextPictures: LoomTextPictureBackend {
+            var drawn: [LoomPlacedText] = []
+            func image(of picture: LoomVectorPicture) -> LoomPixelImage? { nil }
+            func image(of texts: [LoomPlacedText], width: Int, height: Int, scale: CGFloat) -> LoomPixelImage? {
+                drawn += texts
+                return LoomPixelImage(width: width, height: height, bytesPerRow: width * 4, pixels: [UInt8](repeating: 0, count: width * height * 4))
+            }
+        }
+        let usual = LoomPictureBackends.current, pictures = TextPictures()
+        defer { LoomPictureBackends.current = usual }
+        LoomPictureBackends.current = pictures
+        let sticker = ChatLoomBubbleImages.PendingSticker(text: "👍", size: CGSize(width: 16, height: 16), tint: nil)
+        let emoji = try XCTUnwrap(pictures.drawn.first)
+        XCTAssertEqual(emoji.layout.string, "👍")
+        XCTAssertEqual(emoji.origin.x + emoji.layout.size.width / 2, 8, accuracy: 0.5)
+        XCTAssertEqual((sticker.layer.contents as? LoomPixelImage)?.width, Int(16 * System.backingScale))
+    }
+    #endif
+
     func testAdmissionEvictionReAdmissionAndExtraRelease() throws {
         let map = ChatLoomBubbleImages(limit: 2, idleLimit: 2)
         let first = try image(0.1), second = try image(0.2), third = try image(0.3)
