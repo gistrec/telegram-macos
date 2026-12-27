@@ -1,8 +1,11 @@
 #![forbid(unsafe_code)]
 
 mod blend;
+mod depth;
 mod matrix;
 mod wide;
+
+pub use depth::{eight_bits, eight_bits_into};
 
 use matrix::{Matrix, Shift};
 use std::borrow::Cow;

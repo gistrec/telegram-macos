@@ -1,5 +1,5 @@
 use crate::{Color, Matrix, Order, Size, Transform, place};
-use telegram_frame_pixels::{Color as SourceColor, Format, Frame};
+use telegram_frame_pixels::{Color as SourceColor, Format, Frame, eight_bits};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Packing {
@@ -30,10 +30,6 @@ impl Rows<'_> {
         let start = index * self.stride;
         &self.bytes[start..start + self.width]
     }
-}
-
-fn eight_bits([lo, hi]: [u8; 2]) -> u8 {
-    hi.saturating_add(lo >> 7)
 }
 
 impl DecodedFrame {
