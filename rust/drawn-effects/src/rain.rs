@@ -260,7 +260,7 @@ impl Page {
                 if block.axis.is_moved || cell.is_moved {
                     let levels = Texture::sample(columns, x.part, cell.place);
                     let [glyph, line] = levels.map(|level| (u32::from(level) * 256 / 4095) as u16);
-                    tile.is_changed = (glyph, line) != (tile.glyph, tile.line);
+                    tile.is_changed = glyph != tile.glyph;
                     (tile.glyph, tile.line) = (glyph, line);
                 }
             }
