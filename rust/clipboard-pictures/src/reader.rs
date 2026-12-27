@@ -2,7 +2,7 @@ use crate::bands::paint_bands;
 use crate::channel::Channel;
 use crate::{HEADER_BYTES, MAXIMUM_BYTES, MAXIMUM_PIXELS, MAXIMUM_SIDE};
 
-const MOST_COLORS: u32 = 256;
+const MOST_COLORS: u32 = 257;
 const EVEN_BYTES: u32 = 0xff_00ff;
 const RGB: [u32; 3] = [0xff_0000, 0xff00, 0xff];
 
