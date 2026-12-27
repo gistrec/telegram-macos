@@ -10,6 +10,7 @@ pub const LARGEST_TEXTURE: usize = 4096;
 
 const COUNT: f32 = 32.0;
 const LEVELS: f32 = 4095.0;
+const WHOLE: f32 = 8_388_608.0;
 const BAND: usize = 16;
 const LANES: usize = 8;
 
@@ -312,8 +313,14 @@ fn lit(ink: u16, light: f32) -> u32 {
     let alpha = ink * light;
     let alpha = if alpha > 0.0 { alpha } else { 0.0 };
     let alpha = if alpha < 1.0 { alpha } else { 1.0 };
-    let color = nearest(ink * alpha * 255.0) as u32;
-    color | (color << 8) | (color << 16) | ((nearest(alpha * alpha * 255.0) as u32) << 24)
+    let color = level(ink * alpha * 255.0);
+    color | (color << 8) | (color << 16) | (level(alpha * alpha * 255.0) << 24)
+}
+
+#[inline]
+fn level(value: f32) -> u32 {
+    let whole = value + WHOLE;
+    (whole.to_bits() & 0xFF) + u32::from(value - (whole - WHOLE) >= 0.5)
 }
 
 pub struct Rain {
