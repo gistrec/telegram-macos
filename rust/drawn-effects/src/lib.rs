@@ -7,7 +7,7 @@ mod picture;
 mod rain;
 mod shade;
 
-pub use button::{Caption, STATES, Track, draw_track};
+pub use button::{Caption, STATES, Track, draw_track, draw_track_into};
 pub use grains::{Dust, Grains, draw_grains};
 pub use picture::{Image, Picture};
 pub use rain::{LARGEST_TEXTURE, LONGEST_SIDE, Rain};
