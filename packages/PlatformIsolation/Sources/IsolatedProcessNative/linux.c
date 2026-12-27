@@ -128,7 +128,6 @@ void isolated_process_allow_cpu(isolated_process process, int32_t seconds) {
     struct rlimit value = { (rlim_t)used.tv_sec + 1 + (rlim_t)seconds, RLIM_INFINITY };
     struct itimerspec end = { .it_value.tv_sec = (time_t)value.rlim_cur + 1 };
     prlimit((pid_t)process.process, RLIMIT_CPU, &value, NULL);
-    timer_settime((timer_t)process.watch, TIMER_ABSTIME, &end, NULL);
 }
 
 void isolated_process_kill(isolated_process process) { kill((pid_t)process.process, SIGKILL); }
