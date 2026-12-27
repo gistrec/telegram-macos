@@ -31,7 +31,8 @@ fn a_line_ends_at_the_last_space_that_fits() {
     assert_eq!(file.matches("<00010002> Tj").count(), 1);
     long.bytes.extend_from_slice(b"ababab");
     long.runs[0].end += 6;
-    assert_eq!(text_of(&long).matches(" Tj").count(), 4);
+    let file = text_of(&long);
+    assert!(["<000100020001>", "<000200010002>"].iter().all(|line| file.matches(line).count() == 1), "{file}");
 }
 
 #[test]
@@ -57,7 +58,9 @@ fn a_style_changes_the_color_the_place_and_the_lines() {
         aligned.runs[0].style.alignment = alignment;
         text_of(&aligned)
     });
-    assert!(left.contains(" 36 746.40 Tm") && center.contains(" 302.78 746.40 Tm") && right.contains(" 569.56 746.40 Tm"));
+    assert!(left.contains(" 36 746.40 Tm"));
+    assert!(center.contains(" 302.78 746.40 Tm"));
+    assert!(right.contains(" 569.56 746.40 Tm"));
 }
 
 #[test]
@@ -113,8 +116,8 @@ fn a_text_has_four_million_units_at_most() {
 #[test]
 fn scripts_that_need_shaping_are_refused() {
     assert!(case("a ש").document().is_none());
-    for text in ["\u{590}", "\u{8FF}", "\u{900}", "\u{FFF}", "\u{1000}", "\u{202B}", "\u{202E}", "\u{2067}", "\u{FE70}"] {
-        assert!(needs_shaping(text), "{text:?}");
+    for scalar in "\u{590}\u{8FF}\u{900}\u{FFF}\u{1000}\u{202B}\u{202E}\u{2067}\u{FE70}".chars() {
+        assert!(needs_shaping(&scalar.to_string()), "{scalar:?}");
     }
     for text in ["a\u{58F}", "\u{1100}", "\u{202A}", "\u{2066}", "\u{FEFF}", "漢字", "😀"] {
         assert!(!needs_shaping(text), "{text:?}");

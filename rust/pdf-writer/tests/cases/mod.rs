@@ -57,7 +57,8 @@ impl TestFont {
         let mut sorted: Vec<(usize, usize)> =
             self.characters.chars().enumerate().map(|(index, scalar)| (scalar as usize, index + 1)).collect();
         sorted.sort_unstable();
-        let groups: Vec<u8> = sorted.iter().flat_map(|&(scalar, glyph)| [scalar, scalar, glyph].map(long)).flatten().collect();
+        let groups: Vec<u8> =
+            sorted.iter().flat_map(|&(scalar, glyph)| [scalar, scalar, glyph].map(long)).flatten().collect();
         let map = [
             &words(&[0, 1, 3, 10])[..],
             &long(12),

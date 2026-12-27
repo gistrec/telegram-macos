@@ -4,11 +4,10 @@ use cases::{ALIGNMENTS, Case, LAYOUT, TestFont};
 use telegram_characters::cluster_end;
 use telegram_pdf_writer::{Layout, Run, Style};
 
-const PIECES: [&str; 44] = [
-    "a", "b", "c", " ", " ", " ", "я", "-", ".", "\n", "\r\n", "\t", "漢", "字", "\u{301}", "\u{200D}", "\u{FEFF}", "\0",
-    "\u{FFFC}", "👨\u{200D}👩\u{200D}👧", "e\u{301}", "\u{A0}", "한", "é", "\u{212B}", "\u{2028}", "\u{85}",
-    "\u{1100}\u{1161}", "\u{1E9B}\u{323}", "q\u{307}\u{323}", "ﬁ", "\u{2ADC}", "\u{344}", "\u{F900}", "\u{3000}",
-    "\u{202F}", "\u{2007}", "\u{AD}", "🇩🇪", "\u{1D15E}", "ab ", "word ", "\u{FE0F}", "x\u{200B}",
+const PIECES: [&str; 3] = [
+    "a|b|c| | | |я|-|.|\n|\r\n|\t|漢|字|\u{301}|\u{200D}|\u{FEFF}|\0|\u{FFFC}|👨\u{200D}👩\u{200D}👧|e\u{301}|",
+    "\u{A0}|한|é|\u{212B}|\u{2028}|\u{85}|\u{1100}\u{1161}|\u{1E9B}\u{323}|q\u{307}\u{323}|ﬁ|\u{2ADC}|",
+    "\u{344}|\u{F900}|\u{3000}|\u{202F}|\u{2007}|\u{AD}|🇩🇪|\u{1D15E}|ab |word |\u{FE0F}|x\u{200B}",
 ];
 const LETTERS: &str = "abcя-. éex漢字한\u{C5}\u{301}\u{307}\u{323}q\u{F900}\u{8C48}wordﬁ👨👩👧\u{1E69}\u{1E9B}";
 const CASES_PER_LINE: usize = 64;
@@ -64,7 +63,7 @@ impl Random {
         styled(named, size, flags, ink, background, [rise, kern], self.below(3))
     }
 
-    fn case(&mut self) -> Case {
+    fn case(&mut self, pieces: &[&str]) -> Case {
         let fonts: Vec<TestFont> = (0..=self.below(3)).map(|_| self.font()).collect();
         let others = self.below(4);
         let mut layout = LAYOUT;
@@ -74,7 +73,7 @@ impl Random {
         }
         layout.maximum_pages = self.of(&[1, 3, 1000, 1000]);
         layout.maximum_bytes = self.of(&[1 << 24, 1 << 24, 1 << 24, 5000]);
-        let text: String = (0..self.of(&[3, 40, 200])).map(|_| self.of(&PIECES)).collect();
+        let text: String = (0..self.of(&[3, 40, 200])).map(|_| self.of(pieces)).collect();
         let (length, mut end, mut runs) = (text.encode_utf16().count(), 0, Vec::new());
         while end < length {
             let limit = self.of(&[1000, 30, 4]);
@@ -156,10 +155,9 @@ fn fixed() -> Vec<(&'static str, Case)> {
     ] {
         put(name, &simple(text, characters));
     }
-    for text in [
-        "a שלום", "مرحبا", "नमस्ते", "สวัสดี", "ab\u{202E}cd", "ab\u{202B}cd", "ab\u{2067}cd", "\u{10900}", "\u{58F}",
-        "\u{590}", "\u{8FF}", "\u{1100}", "\u{FB1C}", "\u{FE70}", "\u{FEFF}", "\u{12000}",
-    ] {
+    let shaped = "a שלום|مرحبا|नमस्ते|สวัสดี|ab\u{202E}cd|ab\u{202B}cd|ab\u{2067}cd|\u{10900}|\u{58F}";
+    let edges = "\u{590}|\u{8FF}|\u{1100}|\u{FB1C}|\u{FE70}|\u{FEFF}|\u{12000}";
+    for text in shaped.split('|').chain(edges.split('|')) {
         put("extreme/shaping", &simple(text, "a"));
     }
     let long = simple(&"word ".repeat(600), "word ");
@@ -224,9 +222,10 @@ fn answer(case: &Case) -> (char, u64) {
 #[test]
 fn files_are_the_ones_of_swift() {
     let mut cases = fixed();
+    let pieces: Vec<&str> = PIECES.iter().flat_map(|line| line.trim_end_matches('|').split('|')).collect();
     let mut random = Random(0x9E37_79B9_7F4A_7C15);
     for index in 0..2000 {
-        let mut case = random.case();
+        let mut case = random.case(&pieces);
         if index % 3 == 2 {
             random.damage(&mut case.bytes);
         }
