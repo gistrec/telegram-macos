@@ -43,7 +43,7 @@ fn rain_draw(id: u64, input: &[u8], output: &mut [u8]) -> bool {
     let (Some([width, height, time]), Some(rain)) = (words(input), find::<KeptRain>(id)) else {
         return false;
     };
-    let (width, height, time) = (width as usize, height as usize, f32::from_bits(time));
+    let (width, height, time) = (height as usize, width as usize, f32::from_bits(time));
     rain.lock().is_ok_and(|mut rain| rain.draw_into(width, height, time, output))
 }
 
