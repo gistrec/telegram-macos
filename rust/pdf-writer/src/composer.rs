@@ -1,6 +1,6 @@
 use crate::file::File;
 use crate::letters::{Fonts, Kind};
-use crate::numbers::{hex, list, number};
+use crate::numbers::{hex, list, number, whole};
 use crate::{Alignment, Host, Layout, Run, Style};
 use telegram_characters::cluster_end;
 
@@ -160,7 +160,8 @@ impl<'c, 't, 'a, H: Host<'a>> Composer<'c, 't, 'a, H> {
     fn line(&mut self, end: usize) -> Option<()> {
         let (mut ascent, mut descent, mut leading) = (0.0f64, 0.0f64, 0.0f64);
         for part in self.atoms[..end].chunk_by(|left, right| left.run == right.run && left.face == right.face) {
-            let (typeface, style) = (&self.fonts.typefaces[part[0].face as usize], self.runs[part[0].run].style.bounded());
+            let typeface = &self.fonts.typefaces[part[0].face as usize];
+            let style = self.runs[part[0].run].style.bounded();
             ascent = ascent.max(typeface.ascent * style.size + style.rise.max(0.0));
             descent = descent.max(typeface.descent * style.size - style.rise.min(0.0));
             leading = leading.max(typeface.leading * style.size);
@@ -251,7 +252,7 @@ impl Segment<'_> {
             fill(background, line - typeface.descent * size, height, output);
         }
         output.extend_from_slice(b"BT /F");
-        crate::numbers::whole(face + 1, output);
+        whole(face + 1, output);
         output.push(b' ');
         number(size, output);
         output.extend_from_slice(b" Tf ");

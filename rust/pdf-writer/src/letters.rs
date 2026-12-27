@@ -24,8 +24,8 @@ const PAGE: usize = 256;
 const PAGES: usize = 0x11_0000 / PAGE;
 
 pub fn needs_shaping(text: &str) -> bool {
-    !text.is_ascii()
-        && text.chars().any(|scalar| scalar >= '\u{590}' && SHAPED_SCRIPTS.iter().any(|script| script.contains(&scalar)))
+    let is_shaped = |scalar: char| scalar >= '\u{590}' && SHAPED_SCRIPTS.iter().any(|script| script.contains(&scalar));
+    !text.is_ascii() && text.chars().any(is_shaped)
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

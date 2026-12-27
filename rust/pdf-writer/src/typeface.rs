@@ -47,9 +47,8 @@ impl<'a> Typeface<'a> {
         let em = |table: Option<&[u8]>, at: usize| {
             table.and_then(|table| uint(table, at, 2)).map(|value| f64::from(value as u16 as i16) / units)
         };
-        let bounded = |value: Option<f64>, fallback: f64| {
-            value.filter(|&value| value > 0.0 && value <= 4.0).unwrap_or(fallback)
-        };
+        let bounded =
+            |value: Option<f64>, fallback: f64| value.filter(|&value| value > 0.0 && value <= 4.0).unwrap_or(fallback);
         let post = face.table(b"post");
         let extended = metrics.filter(|table| uint(table, 0, 2).unwrap_or(0) >= 2);
         let names = face.names();
