@@ -453,7 +453,7 @@ def resources():
         *(ROOT / "Resources/tgs").rglob("*.tgs"),
         *(ROOT / "Resources/lottie").glob("*.json"),
         *(ROOT / "Resources/lottie").glob("*.tgs"),
-        *(file for folder in ("audio", "notifies", "premium", "sounds") for file in (ROOT / "Resources" / folder).glob("[!.]*")),
+        *(file for folder in ("audio", "notifies", "premium", "sounds") for file in (ROOT / "Resources" / folder).rglob("[!.]*") if file.is_file()),
         *(ROOT / "Resources/data" / name for name in ("PhoneCountries.txt", "builtin-wallpaper-svg", "mime-types.txt", "countries")),
         ROOT / "Telegram-Mac/Assets.xcassets/AppIcon.appiconset/Logo_64.png",
     ]
