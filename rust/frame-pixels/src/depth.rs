@@ -1,6 +1,6 @@
 #[inline]
 pub fn eight_bits([low, high]: [u8; 2]) -> u8 {
-    high.saturating_add(low >> 7)
+    high.saturating_add(low >> 6 & 1)
 }
 
 pub fn eight_bits_into(samples: &[u8], output: &mut [u8]) -> bool {
