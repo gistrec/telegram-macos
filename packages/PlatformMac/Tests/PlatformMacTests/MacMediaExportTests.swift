@@ -67,8 +67,8 @@ final class MacMediaExportTests: XCTestCase {
 
     func testSoundThatStartsLateKeepsItsPlace() throws {
         let builder = try media().makeCompositionBuilder()
-        XCTAssertNotNil(builder.insertVideo(from: clip, range: PlatformMediaRange(start: 0, end: 3), at: 0, intoTrack: nil))
-        XCTAssertNotNil(builder.insertAudio(from: clip, range: PlatformMediaRange(start: 0, end: 1.5), at: 1, intoTrack: nil))
+        XCTAssertNotNil(builder.insertVideo(from: .url(clip), range: PlatformMediaRange(start: 0, end: 3), at: 0, intoTrack: nil))
+        XCTAssertNotNil(builder.insertAudio(from: .url(clip), range: PlatformMediaRange(start: 0, end: 1.5), at: 1, intoTrack: nil))
         let movie = folder.appendingPathComponent("late.mp4"), done = expectation(description: "written")
         let export = try media().passthrough(builder.build(), to: movie) { XCTAssertEqual($0, movie); done.fulfill() }
         wait(for: [done], timeout: 30)

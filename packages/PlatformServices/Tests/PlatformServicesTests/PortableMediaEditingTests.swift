@@ -40,8 +40,8 @@ final class PortableMediaEditingTests: XCTestCase {
         let url = film("ten")
         let editing = PortableMediaEditing.fixture(movies)
         let builder = editing.makeCompositionBuilder()
-        let track = try XCTUnwrap(builder.insertVideo(from: url, range: PlatformMediaRange(start: 0, duration: 0.2), at: 0, intoTrack: nil))
-        XCTAssertNotNil(builder.insertVideo(from: url, range: PlatformMediaRange(start: 0.25, duration: 0.2), at: 0.42, intoTrack: track.trackID))
+        let track = try XCTUnwrap(builder.insertVideo(from: .url(url), range: PlatformMediaRange(start: 0, duration: 0.2), at: 0, intoTrack: nil))
+        XCTAssertNotNil(builder.insertVideo(from: .url(url), range: PlatformMediaRange(start: 0.25, duration: 0.2), at: 0.42, intoTrack: track.trackID))
         let composition = editing.makePictureComposition(of: .composition(builder.build()), renderSize: nil, frameDuration: (1, 20), renderer: nil) { picture, _ in picture }
         let levels = [0, 1, nil, nil, nil, nil, nil, 2, 3, 4].map { $0.map(FixtureMovies.level) ?? black }
         check(try editing.pictures(composition), Array(zip(levels, [0, 0.1, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.47, 0.57])))
@@ -52,8 +52,8 @@ final class PortableMediaEditingTests: XCTestCase {
         let first = film("first"), second = film("second") { $0.step = (1, 20) }
         let editing = PortableMediaEditing.fixture(movies)
         let builder = editing.makeCompositionBuilder()
-        let track = try XCTUnwrap(builder.insertVideo(from: first, range: nil, at: 0, intoTrack: nil))
-        XCTAssertEqual(try XCTUnwrap(builder.insertVideo(from: second, range: PlatformMediaRange(start: 0, duration: 0.1), at: 0.25, intoTrack: track.trackID)).trackID, track.trackID)
+        let track = try XCTUnwrap(builder.insertVideo(from: .url(first), range: nil, at: 0, intoTrack: nil))
+        XCTAssertEqual(try XCTUnwrap(builder.insertVideo(from: .url(second), range: PlatformMediaRange(start: 0, duration: 0.1), at: 0.25, intoTrack: track.trackID)).trackID, track.trackID)
         let composition = builder.build()
         XCTAssertEqual(composition.duration, 0.7, accuracy: 1e-9)
         check(try editing.pictures(composition), Array(zip([0, 1, 2, 0, 1, 2, 3, 4, 5].map(FixtureMovies.level), [0, 0.1, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.6])))
@@ -65,7 +65,7 @@ final class PortableMediaEditingTests: XCTestCase {
         let builder = PortableMediaEditing.fixture(movies).makeCompositionBuilder()
         var cursor = 0.0, track: Int32?
         for _ in 0 ..< 3 {
-            let inserted = try XCTUnwrap(builder.insertVideo(from: url, range: nil, at: cursor, intoTrack: track))
+            let inserted = try XCTUnwrap(builder.insertVideo(from: .url(url), range: nil, at: cursor, intoTrack: track))
             (track, cursor) = (inserted.trackID, cursor + inserted.timeRange.duration)
         }
         XCTAssertEqual(builder.build().duration, 47 * 1001.0 / 30000 * 3, accuracy: 1e-6)
@@ -75,8 +75,8 @@ final class PortableMediaEditingTests: XCTestCase {
         let long = film("long"), short = film("short") { $0.frames = 2 }
         let editing = PortableMediaEditing.fixture(movies)
         let builder = editing.makeCompositionBuilder()
-        let a = try XCTUnwrap(builder.insertVideo(from: long, range: nil, at: 0, intoTrack: nil)).trackID
-        let b = try XCTUnwrap(builder.insertVideo(from: short, range: nil, at: 0.1, intoTrack: nil)).trackID
+        let a = try XCTUnwrap(builder.insertVideo(from: .url(long), range: nil, at: 0, intoTrack: nil)).trackID
+        let b = try XCTUnwrap(builder.insertVideo(from: .url(short), range: nil, at: 0.1, intoTrack: nil)).trackID
         var seen: [[Bool]] = []
         let half = CGSize(width: 4, height: 4)
         builder.applyCustomCompositor(renderSize: half, frameDuration: (1, 10), instructions: [
@@ -98,7 +98,7 @@ final class PortableMediaEditingTests: XCTestCase {
     func testMissingPictureFailsTheReader() throws {
         let editing = PortableMediaEditing.fixture(movies)
         let builder = editing.makeCompositionBuilder()
-        let track = try XCTUnwrap(builder.insertVideo(from: film("ten"), range: nil, at: 0.2, intoTrack: nil)).trackID
+        let track = try XCTUnwrap(builder.insertVideo(from: .url(film("ten")), range: nil, at: 0.2, intoTrack: nil)).trackID
         builder.applyCustomCompositor(renderSize: CGSize(width: 8, height: 4), frameDuration: (1, 10), instructions: [(PlatformMediaRange(start: 0, end: 1), [track], { _, frames in frames(track) })])
         let reader = try XCTUnwrap(editing.makeSampleReader(for: builder.build(), audioChannels: 1))
         XCTAssertNil(reader.nextSample(.video))
@@ -168,8 +168,8 @@ final class PortableMediaEditingTests: XCTestCase {
         let large = film("large") { ($0.frames, $0.size, $0.transform) = (1, (16, 8), quarter) }, small = film("small") { $0.frames = 1 }
         let editing = PortableMediaEditing.fixture(movies)
         let builder = editing.makeCompositionBuilder()
-        let track = try XCTUnwrap(builder.insertVideo(from: large, range: nil, at: 0, intoTrack: nil, preserveTransform: true)).trackID
-        XCTAssertNotNil(builder.insertVideo(from: small, range: nil, at: 0.1, intoTrack: track))
+        let track = try XCTUnwrap(builder.insertVideo(from: .url(large), range: nil, at: 0, intoTrack: nil, preserveTransform: true)).trackID
+        XCTAssertNotNil(builder.insertVideo(from: .url(small), range: nil, at: 0.1, intoTrack: track))
         let reader = try XCTUnwrap(editing.makeSampleReader(for: builder.build(), audioChannels: 1))
         XCTAssertTrue(reader.start())
         XCTAssertNotNil(reader.nextSample(.video))
@@ -183,8 +183,8 @@ final class PortableMediaEditingTests: XCTestCase {
         let wide = film("wide") { ($0.frames, $0.size) = (1, (16, 8)) }, narrow = film("narrow") { ($0.frames, $0.size) = (2, (4, 4)) }
         let editing = PortableMediaEditing.fixture(movies)
         let builder = editing.makeCompositionBuilder()
-        let track = try XCTUnwrap(builder.insertVideo(from: wide, range: nil, at: 0, intoTrack: nil)).trackID
-        XCTAssertNotNil(builder.insertVideo(from: narrow, range: nil, at: 0.1, intoTrack: track))
+        let track = try XCTUnwrap(builder.insertVideo(from: .url(wide), range: nil, at: 0, intoTrack: nil)).trackID
+        XCTAssertNotNil(builder.insertVideo(from: .url(narrow), range: nil, at: 0.1, intoTrack: track))
         let reader = try XCTUnwrap(editing.makeSampleReader(for: builder.build(), audioChannels: 1))
         XCTAssertTrue(reader.start())
         XCTAssertNotNil(reader.nextSample(.video))
@@ -249,7 +249,7 @@ final class PortableMediaEditingTests: XCTestCase {
         let endless = try XCTUnwrap(PlatformVideoTime(ticks: .max, timescale: 1)), builder = PortableMediaEditing.fixture(movies).makeCompositionBuilder()
         let picture = PlatformMediaContents.Picture(start: endless, duration: endless, size: CGSize(width: 8, height: 4), frameRate: 30)
         let source = try XCTUnwrap(MediaTimeline(picture: PlatformMediaContents(duration: endless, picture: picture), of: FixtureMovies.url("endless"), id: 1))
-        for _ in 0 ..< 20 { XCTAssertNotNil(builder.insertVideo(from: PortableMediaComposition(pictures: [source]), range: nil, at: .infinity, intoTrack: 1)) }
+        for _ in 0 ..< 20 { XCTAssertNotNil(builder.insertVideo(from: .composition(PortableMediaComposition(pictures: [source])), range: nil, at: .infinity, intoTrack: 1)) }
         XCTAssertGreaterThan(builder.build().duration, 1e9)
     }
 
@@ -336,8 +336,8 @@ final class PortableMediaEditingTests: XCTestCase {
             _ = editing.frame(of: .url(url), at: decoder.number(), maximumSize: CGSize(width: 4, height: 4), tolerance: decoder.pick([0, .infinity]))
             let builder = editing.makeCompositionBuilder()
             for _ in 0 ..< 2 {
-                _ = builder.insertVideo(from: url, range: decoder.pick([nil, PlatformMediaRange(start: 0, duration: 1)]), at: decoder.number(), intoTrack: 1, preserveTransform: true)
-                _ = builder.insertAllAudio(from: url, range: nil, at: decoder.number())
+                _ = builder.insertVideo(from: .url(url), range: decoder.pick([nil, PlatformMediaRange(start: 0, duration: 1)]), at: decoder.number(), intoTrack: 1, preserveTransform: true)
+                _ = builder.insertAllAudio(from: .url(url), range: nil, at: decoder.number())
             }
             for composition in [builder.build(), editing.trimmedVideo(url: url, start: decoder.number(), end: decoder.number(), includeAudio: true)].compactMap({ $0 }) {
                 guard let reader = editing.makeSampleReader(for: composition, audioChannels: 2), reader.start() else { continue }
@@ -364,8 +364,8 @@ final class PortableMediaEditingTests: XCTestCase {
         let mono = film("mono") { $0.sounds = [(48000, 1, 0.25, { _, _ in 0.125 })] }
         let editing = PortableMediaEditing.fixture(movies)
         let builder = editing.makeCompositionBuilder()
-        let first = builder.insertAllAudio(from: stereo, range: nil, at: 0), second = builder.insertAllAudio(from: mono, range: nil, at: 0.25)
-        XCTAssertNotNil(builder.insertVideo(from: stereo, range: nil, at: 0, intoTrack: nil))
+        let first = builder.insertAllAudio(from: .url(stereo), range: nil, at: 0), second = builder.insertAllAudio(from: .url(mono), range: nil, at: 0.25)
+        XCTAssertNotNil(builder.insertVideo(from: .url(stereo), range: nil, at: 0, intoTrack: nil))
         XCTAssertEqual([first.count, second.count], [1, 1])
         let both = try editing.sound(builder.build())
         XCTAssertEqual([both.rate, both.samples.count], [48000, 48000])
@@ -383,9 +383,9 @@ final class PortableMediaEditingTests: XCTestCase {
         let high = film("high") { $0.sounds = [(48000, 1, 0.5, { _, _ in 0 })] }
         let editing = PortableMediaEditing.fixture(movies)
         let builder = editing.makeCompositionBuilder()
-        XCTAssertNotNil(builder.insertVideo(from: low, range: nil, at: 0, intoTrack: nil))
-        XCTAssertNotNil(builder.insertAudio(from: low, range: nil, at: 0, intoTrack: nil))
-        XCTAssertNotNil(builder.insertAudio(from: high, range: nil, at: 0, intoTrack: nil))
+        XCTAssertNotNil(builder.insertVideo(from: .url(low), range: nil, at: 0, intoTrack: nil))
+        XCTAssertNotNil(builder.insertAudio(from: .url(low), range: nil, at: 0, intoTrack: nil))
+        XCTAssertNotNil(builder.insertAudio(from: .url(high), range: nil, at: 0, intoTrack: nil))
         let mixed = try editing.sound(builder.build(), channels: 1), expected = tone(48000, 997, 0.5)
         XCTAssertEqual([mixed.rate, mixed.samples.count], [48000, 24000])
         for index in 100 ..< 23900 { XCTAssertEqual(mixed.samples[index], expected(index, 0), accuracy: 0.0002) }
@@ -419,7 +419,7 @@ final class PortableMediaEditingTests: XCTestCase {
             for _ in 0 ... random(4) {
                 let source = random(3), length = (movies.movies[["one", "two", "three"][source]]?.frames ?? 0) * steps[source]
                 let start = random(length / 3 - 7) * 3, count = min(length - start, 12 + random(66) * 3), place = random(model.count / 3 + 20) * 3
-                track = try XCTUnwrap(builder.insertVideo(from: names[source], range: PlatformMediaRange(start: (Double(start) + 0.5) / 600, duration: (Double(count) + 0.5) / 600), at: (Double(place) + 0.5) / 600, intoTrack: track)).trackID
+                track = try XCTUnwrap(builder.insertVideo(from: .url(names[source]), range: PlatformMediaRange(start: (Double(start) + 0.5) / 600, duration: (Double(count) + 0.5) / 600), at: (Double(place) + 0.5) / 600, intoTrack: track)).trackID
                 if place > model.count { model += [UInt8?](repeating: nil, count: place - model.count) }
                 model.insert(contentsOf: (start ..< start + count).map { FixtureMovies.level($0 / steps[source]) }, at: place)
             }

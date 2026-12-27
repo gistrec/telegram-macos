@@ -183,10 +183,10 @@ final class MediaFilmTests: XCTestCase {
         let first = movie("first") { $0.sounds = [(48000, 1, 1.2, { _, _ in 0.25 })] }
         let second = movie("second") { ($0.step, $0.sounds) = ((1, 20), [(48000, 2, 0.6, { Float($0 % 7) / 14 * Float($1 + 1) })]) }
         let builder = editing.makeCompositionBuilder()
-        let track = try XCTUnwrap(builder.insertVideo(from: first, range: PlatformMediaRange(start: 0.3, duration: 0.45), at: 0, intoTrack: nil))
-        XCTAssertNotNil(builder.insertVideo(from: second, range: PlatformMediaRange(start: 0.1, duration: 0.3), at: 0.45, intoTrack: track.trackID))
-        let quiet = try XCTUnwrap(builder.insertAudio(from: first, range: nil, at: 0, intoTrack: nil))
-        XCTAssertNotNil(builder.insertAudio(from: second, range: nil, at: 0.2, intoTrack: nil))
+        let track = try XCTUnwrap(builder.insertVideo(from: .url(first), range: PlatformMediaRange(start: 0.3, duration: 0.45), at: 0, intoTrack: nil))
+        XCTAssertNotNil(builder.insertVideo(from: .url(second), range: PlatformMediaRange(start: 0.1, duration: 0.3), at: 0.45, intoTrack: track.trackID))
+        let quiet = try XCTUnwrap(builder.insertAudio(from: .url(first), range: nil, at: 0, intoTrack: nil))
+        XCTAssertNotNil(builder.insertAudio(from: .url(second), range: nil, at: 0.2, intoTrack: nil))
         let composition = builder.build().withAudioVolumes(muted: false, trackVolumes: [quiet: 0.5]), film = try film(.composition(composition))
         let shown = try rest(try XCTUnwrap(film.openPictures(of: film.url))), written = try editing.pictures(composition)
         XCTAssertEqual(shown.map(\.frame.planes[0]), written.map(\.level))
@@ -198,7 +198,7 @@ final class MediaFilmTests: XCTestCase {
     func testASeekShowsThePictureOfItsMoment() throws {
         let url = movie { $0.start = 1 }
         let placed = PortableMediaComposition(rule: .placed(size: CGSize(width: 8, height: 4), step: (1, 20), transform: AffineTransform()))
-        let compositor = editing.makeCompositionBuilder(), track = try XCTUnwrap(compositor.insertVideo(from: url, range: nil, at: 0, intoTrack: nil)).trackID
+        let compositor = editing.makeCompositionBuilder(), track = try XCTUnwrap(compositor.insertVideo(from: .url(url), range: nil, at: 0, intoTrack: nil)).trackID
         compositor.applyCustomCompositor(renderSize: CGSize(width: 8, height: 4), frameDuration: (1, 20), instructions: [(PlatformMediaRange(start: 0, end: 1.2), [track], { _, frames in frames(track) })])
         let plain: [(Double, Int, Double, Double?)] = [(0, 0, 0.1, 0.2), (0.35, 2, 0.35, 0.4), (0.4, 3, 0.4, 0.5), (1.25, 11, 1.25, nil), (9, 11, 1.3, nil)]
         let timed: [(Double, Int, Double, Double?)] = [(0, 0, 0.1, 0.15), (0.37, 2, 0.35, 0.4), (0.4, 3, 0.4, 0.45), (9, 11, 1.25, nil)]
@@ -302,8 +302,8 @@ final class MediaFilmTests: XCTestCase {
 
     func testACollageLastsAsLongAsItsLongestFilm() throws {
         let short = movie("short") { $0.frames = 3 }, long = movie("long"), builder = editing.makeCompositionBuilder()
-        let first = try XCTUnwrap(builder.insertVideo(from: short, range: nil, at: 0, intoTrack: nil)).trackID
-        let second = try XCTUnwrap(builder.insertVideo(from: long, range: nil, at: 0, intoTrack: nil)).trackID
+        let first = try XCTUnwrap(builder.insertVideo(from: .url(short), range: nil, at: 0, intoTrack: nil)).trackID
+        let second = try XCTUnwrap(builder.insertVideo(from: .url(long), range: nil, at: 0, intoTrack: nil)).trackID
         XCTAssertNotEqual(first, second)
         builder.applyCustomCompositor(renderSize: CGSize(width: 8, height: 4), frameDuration: (1, 10), instructions: [(PlatformMediaRange(start: 0, end: 1.2), [first, second], { _, frames in frames(second) })])
         let film = try film(.composition(builder.build())), picture = try XCTUnwrap(film.contents(of: film.url)?.picture)
@@ -361,6 +361,8 @@ final class MediaFilmTests: XCTestCase {
             func withAudioVolumes(muted: Bool, trackVolumes: [Int32: Float]) -> PlatformVideoComposition { self }
         }
         XCTAssertNil(MediaFilm(.composition(Other()), disk, HeadlessPictures()))
+        XCTAssertNil(editing.makeCompositionBuilder().insertVideo(from: .composition(Other()), range: nil, at: 0, intoTrack: nil))
+        XCTAssertEqual(editing.makeCompositionBuilder().insertAllAudio(from: .composition(Other()), range: nil, at: 0), [])
         let missing = FixtureMovies.url("missing"), lost = try film(.url(missing))
         XCTAssertNil(lost.contents(of: missing))
         XCTAssertNil(lost.openPictures(of: missing))

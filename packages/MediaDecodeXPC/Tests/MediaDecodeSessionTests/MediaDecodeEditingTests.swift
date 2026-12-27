@@ -129,7 +129,7 @@ final class MediaDecodeEditingTests: MediaDecodeHelperTestCase {
         XCTAssertEqual(trimmed.map(index), [3, 4, 5, 6, 7])
         let builder = editing.makeCompositionBuilder()
         for (index, start) in [0.6, 0.1].enumerated() {
-            XCTAssertNotNil(builder.insertVideo(from: url, range: PlatformMediaRange(start: start, duration: 0.2), at: Double(index) * 0.2, intoTrack: 1, preserveTransform: true))
+            XCTAssertNotNil(builder.insertVideo(from: .url(url), range: PlatformMediaRange(start: start, duration: 0.2), at: Double(index) * 0.2, intoTrack: 1, preserveTransform: true))
         }
         XCTAssertEqual(try shots(builder.build(), .video).map(index), [6, 7, 1, 2])
     }

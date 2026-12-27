@@ -50,7 +50,7 @@ final class MacMediaEditingTests: XCTestCase {
         for step in 0 ..< 4 {
             let first = 0.301 + Double(step) * 0.01337, second = first + 0.4 + Double(step) * 0.0071
             let builder = editing.makeCompositionBuilder()
-            let track = try XCTUnwrap(builder.insertVideo(from: url, range: nil, at: 0, intoTrack: nil))
+            let track = try XCTUnwrap(builder.insertVideo(from: .url(url), range: nil, at: 0, intoTrack: nil))
             let bounds = [0, first, second, track.timeRange.duration]
             builder.applyCustomCompositor(renderSize: CGSize(width: 128, height: 128), frameDuration: (1, 30), instructions: zip(bounds, bounds.dropFirst()).map { start, end in
                 (PlatformMediaRange(start: start, end: end), [track.trackID], { _, frames in frames(track.trackID) })
@@ -67,11 +67,13 @@ final class MacMediaEditingTests: XCTestCase {
         var cursor = 0.0
         var trackID: Int32?
         for _ in 0 ..< 3 {
-            let inserted = try XCTUnwrap(builder.insertVideo(from: url, range: nil, at: cursor, intoTrack: trackID))
+            let inserted = try XCTUnwrap(builder.insertVideo(from: .url(url), range: nil, at: cursor, intoTrack: trackID))
             trackID = inserted.trackID
             cursor += inserted.timeRange.duration
         }
         XCTAssertEqual(builder.build().duration, clip.seconds * 3, accuracy: 0.000_001)
+        let copy = editing.makeCompositionBuilder().insertVideo(from: .composition(builder.build()), range: nil, at: 0, intoTrack: nil)
+        XCTAssertEqual(try XCTUnwrap(copy).timeRange.duration, clip.seconds * 3, accuracy: 0.000_001)
     }
 
     func testPlayerIsLoadedOnlyWhileItHasMedia() throws {
