@@ -23,13 +23,17 @@ impl Random {
     }
 }
 
-#[derive(Default)]
-struct Hash(Option<u64>);
+pub struct Hash(u64);
+
+impl Default for Hash {
+    fn default() -> Self {
+        Self(0xCBF2_9CE4_8422_2325)
+    }
+}
 
 impl Hash {
     fn add(&mut self, value: u64) {
-        let start = self.0.unwrap_or(0xCBF2_9CE4_8422_2325);
-        self.0 = Some((start ^ value).wrapping_mul(0x100_0000_01B3));
+        self.0 = (self.0 ^ value).wrapping_mul(0x100_0000_01B3);
     }
 
     fn add_image(&mut self, image: Option<&Image>) {
@@ -39,8 +43,8 @@ impl Hash {
         image.iter().flat_map(|image| &image.pixels).for_each(|level| self.add(u64::from(*level)));
     }
 
-    fn line(&self, kind: &str) -> String {
-        format!("{kind} {:016x}", self.0.unwrap_or(0))
+    pub fn line(&self, kind: &str) -> String {
+        format!("{kind} {:016x}", self.0)
     }
 }
 
@@ -51,8 +55,8 @@ pub fn textures(random: &mut Random) -> Rain {
     pictures.and_then(|(letters, waves)| Rain::new(letters, waves)).expect("two square textures")
 }
 
-pub fn rain(random: &mut Random) -> String {
-    let (mut rain, mut hash) = (textures(random), Hash::default());
+pub fn rain(random: &mut Random, hash: &mut Hash) {
+    let mut rain = textures(random);
     for _ in 0..3 {
         let (width, height) = (1 + random.next(90), 1 + random.next(90));
         let start = random.next(40_000);
@@ -60,10 +64,9 @@ pub fn rain(random: &mut Random) -> String {
             hash.add_image(rain.draw(width, height, (start + step) as f32 * 0.025).as_ref());
         }
     }
-    hash.line("rain")
 }
 
-pub fn button(random: &mut Random) -> [String; 2] {
+pub fn button(random: &mut Random, hashes: &mut [Hash; 2]) {
     let scale = [1.0, 1.25, 1.5, 2.0][random.next(4)];
     let (width, height) = ((30 + random.next(300)) as f32, (10 + random.next(50)) as f32);
     let (progress, time) = ([0.0, 0.01, 0.4, 0.95, 1.0][random.next(5)], random.part(0.0, 40.0));
@@ -104,10 +107,8 @@ pub fn button(random: &mut Random) -> [String; 2] {
     });
     let grains = grains.collect::<Vec<_>>();
     let grains = draw_grains(&Dust { grains: &grains, background: color[0], canvas, origin });
-    let mut hashes = [Hash::default(), Hash::default()];
     hashes[0].add_image(track.as_ref());
     hashes[1].add_image(grains.as_ref().map(|grains| &grains.image));
     let place = grains.map_or([0, 0], |grains| [grains.left, grains.top]);
     place.iter().for_each(|place| hashes[1].add(*place as u64));
-    [hashes[0].line("track"), hashes[1].line("grains")]
 }

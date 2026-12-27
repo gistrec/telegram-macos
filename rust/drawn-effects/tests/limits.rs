@@ -85,8 +85,12 @@ fn a_later_frame_is_the_one_that_a_new_rain_draws() {
 #[test]
 fn the_middle_column_of_an_odd_width_stays_empty() {
     let image = rain().draw(41, 30, 5.0).expect("a frame");
-    let columns = (0..41).map(|column| image.pixels.chunks_exact(4).skip(column).step_by(41).all(|pixel| pixel == [0; 4]));
-    assert_eq!(columns.enumerate().filter(|(_, is_empty)| *is_empty).map(|(column, _)| column).collect::<Vec<_>>(), [20]);
+    let columns =
+        (0..41).map(|column| image.pixels.chunks_exact(4).skip(column).step_by(41).all(|pixel| pixel == [0; 4]));
+    assert_eq!(
+        columns.enumerate().filter(|(_, is_empty)| *is_empty).map(|(column, _)| column).collect::<Vec<_>>(),
+        [20]
+    );
 }
 
 #[test]
@@ -96,9 +100,15 @@ fn the_button_needs_every_state_and_a_canvas() {
     assert!(draw_track(&track(&states, canvas(100.0, 80.0))).is_some());
     assert!(draw_track(&track(&states[1..], canvas(100.0, 80.0))).is_none());
     let longest = LONGEST_CANVAS as f32;
-    for (width, height) in [(0.4, 80.0), (100.0, 0.0), (longest + 1.0, 80.0), (100.0, longest + 1.0), (f32::NAN, 80.0)] {
+    for (width, height) in [(0.4, 80.0), (100.0, 0.0), (longest + 1.0, 80.0), (100.0, longest + 1.0), (f32::NAN, 80.0)]
+    {
         assert!(draw_track(&track(&states, canvas(width, height))).is_none(), "{width} x {height}");
-        let dust = Dust { grains: &[[50.0, 40.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0]], background: 1.0, canvas: canvas(width, height), origin: [0.0; 2] };
+        let dust = Dust {
+            grains: &[[50.0, 40.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0]],
+            background: 1.0,
+            canvas: canvas(width, height),
+            origin: [0.0; 2],
+        };
         assert!(draw_grains(&dust).is_none(), "{width} x {height}");
     }
     let image = draw_track(&track(&states, canvas(longest, 1.0))).expect("a row");
@@ -133,10 +143,19 @@ fn a_caption_lies_over_the_button_the_right_way_up() {
 
 #[test]
 fn grains_that_cannot_be_seen_are_left_out() {
-    let draw = |grains: &[[f32; 8]]| draw_grains(&Dust { grains, background: 0.0, canvas: canvas(100.0, 100.0), origin: [0.0; 2] });
+    let draw = |grains: &[[f32; 8]]| {
+        draw_grains(&Dust { grains, background: 0.0, canvas: canvas(100.0, 100.0), origin: [0.0; 2] })
+    };
     let grain = |x: f32, radius: f32, alpha: f32| [x, 50.0, radius, alpha, 0.0, 0.0, 0.0, 0.0];
     assert!(draw(&[]).is_none());
-    for hidden in [grain(50.0, 0.0, 1.0), grain(50.0, -1.0, 1.0), grain(50.0, 2.0, 0.0), grain(-50.0, 2.0, 1.0), grain(50.0, f32::NAN, 1.0), grain(50.0, 2.0, f32::NAN)] {
+    for hidden in [
+        grain(50.0, 0.0, 1.0),
+        grain(50.0, -1.0, 1.0),
+        grain(50.0, 2.0, 0.0),
+        grain(-50.0, 2.0, 1.0),
+        grain(50.0, f32::NAN, 1.0),
+        grain(50.0, 2.0, f32::NAN),
+    ] {
         assert!(draw(&[hidden]).is_none(), "{hidden:?}");
         let both = draw(&[hidden, grain(50.0, 2.0, 1.0)]);
         assert_eq!(both, draw(&[grain(50.0, 2.0, 1.0)]));

@@ -10,6 +10,8 @@ mod rain;
 mod shade;
 mod support;
 
+use support::{Hash, Random};
+
 mod math {
     use std::f64::consts::TAU;
 
@@ -28,9 +30,8 @@ mod math {
     }
 }
 
-fn compare(kind: &str, answers: impl Iterator<Item = String>) {
+fn compare(kind: &str, answers: Vec<String>) {
     let recorded = include_str!("swift.txt").lines().filter(|line| line.starts_with(kind)).collect::<Vec<_>>();
-    let answers = answers.collect::<Vec<_>>();
     let wrong = (0..answers.len()).filter(|index| recorded.get(*index) != Some(&answers[*index].as_str()));
     let wrong = wrong.collect::<Vec<_>>();
     assert!(recorded.len() == answers.len() && wrong.is_empty(), "{kind}: {wrong:?} of {}", recorded.len());
@@ -38,14 +39,24 @@ fn compare(kind: &str, answers: impl Iterator<Item = String>) {
 
 #[test]
 fn the_rain_has_the_recorded_pixels_of_swift() {
-    let mut random = support::Random(4493);
-    compare("rain", (0..120).map(|_| support::rain(&mut random)));
+    let mut random = Random(4493);
+    let answers = (0..30).map(|_| {
+        let mut hash = Hash::default();
+        (0..4).for_each(|_| support::rain(&mut random, &mut hash));
+        hash.line("rain")
+    });
+    compare("rain", answers.collect());
 }
 
 #[test]
 fn the_button_and_its_grains_have_the_recorded_pixels_of_swift() {
-    let mut random = support::Random(4628);
-    let answers = (0..400).map(|_| support::button(&mut random)).collect::<Vec<_>>();
-    compare("track", answers.iter().map(|[track, _]| track.clone()));
-    compare("grains", answers.iter().map(|[_, grains]| grains.clone()));
+    let (mut random, mut tracks, mut grains) = (Random(4628), Vec::new(), Vec::new());
+    for _ in 0..40 {
+        let mut hashes = [Hash::default(), Hash::default()];
+        (0..10).for_each(|_| support::button(&mut random, &mut hashes));
+        tracks.push(hashes[0].line("track"));
+        grains.push(hashes[1].line("grains"));
+    }
+    compare("track", tracks);
+    compare("grains", grains);
 }

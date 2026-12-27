@@ -39,7 +39,8 @@ impl<'a> Letters<'a> {
         let last = picture.height - 1;
         let down = (y * picture.height as f32 - 0.5).clamp(0.0, last as f32);
         let row = down as usize;
-        let [upper, lower] = [row, (row + 1).min(last)].map(|row| &picture.rgba[row * picture.width..][..picture.width]);
+        let [upper, lower] =
+            [row, (row + 1).min(last)].map(|row| &picture.rgba[row * picture.width..][..picture.width]);
         Self { upper, lower, down: down - row as f32 }
     }
 
@@ -223,7 +224,10 @@ pub fn draw_track(track: &Track) -> Option<Image> {
                     line[place..end].fill(shade.shade(&columns[place], mask));
                 } else {
                     let columns = &columns[place..end];
-                    line[place..end].iter_mut().zip(columns).for_each(|(pixel, column)| *pixel = shade.shade(column, mask));
+                    line[place..end]
+                        .iter_mut()
+                        .zip(columns)
+                        .for_each(|(pixel, column)| *pixel = shade.shade(column, mask));
                 }
                 place = end;
             }

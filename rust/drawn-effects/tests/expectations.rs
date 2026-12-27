@@ -62,7 +62,8 @@ fn the_track_grows_back_strip_by_strip() {
 
 #[test]
 fn the_caption_shimmers_and_goes_with_the_track() {
-    let letters = (0..8000).map(|place| if place < 4000 && place / 4 % 100 != 11 { 255 } else { 0 }).collect::<Vec<_>>();
+    let letters =
+        (0..8000).map(|place| if place < 4000 && place / 4 % 100 != 11 { 255 } else { 0 }).collect::<Vec<_>>();
     let picture = Picture::new(100, 20, &letters).expect("a caption");
     let caption = Caption { picture, left: 50.0, bottom: 14.0, width: 100.0, height: 20.0 };
     let blue = |state: [f32; 4], time: f32, points: &[(usize, usize)]| {

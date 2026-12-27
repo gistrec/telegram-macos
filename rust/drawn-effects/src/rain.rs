@@ -3,12 +3,15 @@ use std::iter;
 
 use crate::math::{cos, sin};
 use crate::picture::{Image, Picture};
+use crate::shade;
 
 pub const LONGEST_SIDE: usize = 4096;
 pub const LARGEST_TEXTURE: usize = 4096;
 
 const COUNT: f32 = 32.0;
 const LEVELS: f32 = 4095.0;
+const BAND: usize = 16;
+const LANES: usize = 8;
 
 #[derive(Clone, Copy)]
 struct Place {
@@ -33,10 +36,14 @@ impl<const CHANNELS: usize> Texture<CHANNELS> {
             let light = if value <= 0.04045 { value / 12.92 } else { ((value + 0.055) / 1.055).powf(2.4) };
             (light * 4095.0).round() as u16
         });
-        let mut texels = Vec::with_capacity(side * side);
-        for column in 0..side {
-            let column = picture.rgba[column..].iter().step_by(side);
-            texels.extend(column.map(|pixel| channels.map(|channel| linear[usize::from(pixel[channel])])));
+        let mut texels = vec![[0; CHANNELS]; side * side];
+        for (band, rows) in picture.rgba.chunks(side * BAND).enumerate() {
+            for (column, texels) in texels.chunks_exact_mut(side).enumerate() {
+                let pixels = rows[column..].iter().step_by(side);
+                for (texel, pixel) in texels[band * BAND..].iter_mut().zip(pixels) {
+                    *texel = channels.map(|channel| linear[usize::from(pixel[channel])]);
+                }
+            }
         }
         Some(Self { side, texels })
     }
@@ -46,6 +53,16 @@ impl<const CHANNELS: usize> Texture<CHANNELS> {
         let place = (coordinate * self.side as f32 - 0.5) * 256.0;
         let (whole, rest) = (place as i64, place - (place as i64) as f32);
         whole + i64::from(rest >= 0.5) - i64::from(rest <= -0.5)
+    }
+
+    #[inline]
+    fn steps(&self, coordinates: [f32; LANES]) -> [i32; LANES] {
+        coordinates.map(|coordinate| {
+            let place = (coordinate * self.side as f32 - 0.5) * 256.0;
+            let whole = place as i32;
+            let rest = place - whole as f32;
+            (whole + i32::from(rest >= 0.5) - i32::from(rest <= -0.5)) as f32 as i32
+        })
     }
 
     #[inline]
@@ -85,6 +102,26 @@ fn nearest(level: f32) -> i32 {
     whole + i32::from(level - whole as f32 >= 0.5)
 }
 
+impl Texture<1> {
+    #[inline]
+    fn write(&self, [left, right]: [&[[u16; 1]]; 2], across: f32, steps: [i32; LANES]) -> [u16; LANES] {
+        let mut corners = [[0u16; LANES]; 4];
+        for (lane, step) in steps.iter().enumerate() {
+            let first = (step >> 8) as usize & (self.side - 1);
+            let second = (first + 1) & (self.side - 1);
+            [corners[0][lane], corners[1][lane]] = [left[first][0], right[first][0]];
+            [corners[2][lane], corners[3][lane]] = [left[second][0], right[second][0]];
+        }
+        array::from_fn(|lane| {
+            let [upper_left, upper_right, lower_left, lower_right] = corners.map(|corner| f32::from(corner[lane]));
+            let part = (steps[lane] & 255) as f32 / 256.0;
+            let upper = upper_left * (1.0 - across) + upper_right * across;
+            let lower = lower_left * (1.0 - across) + lower_right * across;
+            nearest(upper * (1.0 - part) + lower * part) as u16
+        })
+    }
+}
+
 struct Column {
     inset: f32,
     slope: f32,
@@ -121,17 +158,34 @@ struct Block {
 struct Tile {
     glyph: u16,
     line: u16,
-    light: f32,
     is_changed: bool,
 }
 
-const UNSEEN: Tile = Tile { glyph: u16::MAX, line: u16::MAX, light: 0.0, is_changed: false };
+const UNSEEN: Tile = Tile { glyph: u16::MAX, line: u16::MAX, is_changed: false };
 
+#[derive(Clone, Copy, Default)]
 struct Run {
     column: u32,
     tile: u32,
     first: u32,
     end: u32,
+}
+
+fn by_row(runs: &[Run], height: usize) -> Vec<Run> {
+    let mut places = vec![0; height + 1];
+    runs.iter().for_each(|run| places[run.first as usize + 1] += 1);
+    let mut start = 0;
+    places.iter_mut().for_each(|place| {
+        start += *place;
+        *place = start;
+    });
+    let mut sorted = vec![Run::default(); runs.len()];
+    for run in runs {
+        let place = &mut places[run.first as usize];
+        sorted[*place] = *run;
+        *place += 1;
+    }
+    sorted
 }
 
 #[derive(Default)]
@@ -143,6 +197,7 @@ struct Page {
     blocks: Vec<Block>,
     cells: Vec<Axis>,
     tiles: Vec<Tile>,
+    lights: Vec<f32>,
     runs: Vec<Run>,
     ink: Vec<u16>,
 }
@@ -154,6 +209,7 @@ impl Page {
         let (low, high) = (ends[0].min(ends[1]).min(0), ends[0].max(ends[1]).max(0));
         let cells = (low..=high).map(|cell| Axis::new(cell as f32)).collect::<Vec<_>>();
         let (mut columns, mut blocks, mut runs) = (Vec::with_capacity(width), Vec::<Block>::new(), Vec::<Run>::new());
+        let mut numbers = vec![0; height];
         for column in 0..width {
             let x = (column as f32 + 0.5) / width as f32 - 0.5;
             let place = 0.08 / x * 2.0 * COUNT;
@@ -168,33 +224,37 @@ impl Page {
                 blocks.push(Block { axis: Axis::new(number), speed, offset });
             }
             let start = ((blocks.len() - 1) * cells.len()) as i64 - low;
-            let mut last = None;
-            for (row, height) in heights.iter().enumerate() {
-                let tile = (start + (slope * height * -2.0 * COUNT) as i64) as u32;
-                if last != Some(tile) {
-                    runs.push(Run { column: column as u32, tile, first: row as u32, end: row as u32 });
-                    last = Some(tile);
-                }
-                if let Some(run) = runs.last_mut() {
-                    run.end += 1;
-                }
+            for (number, height) in numbers.iter_mut().zip(&heights) {
+                *number = (slope * height * -2.0 * COUNT) as i32;
+            }
+            let mut first = 0;
+            for group in numbers.chunk_by(|above, below| above == below) {
+                let tile = (start + i64::from(group[0])) as u32;
+                let end = first + group.len() as u32;
+                runs.push(Run { column: column as u32, tile, first, end });
+                first = end;
             }
         }
-        runs.sort_unstable_by_key(|run| (run.first, run.column));
-        let tiles = vec![UNSEEN; blocks.len() * cells.len()];
-        Self { width, height, heights, columns, blocks, cells, tiles, runs, ink: vec![0; width * height] }
+        let count = blocks.len() * cells.len();
+        let (tiles, lights, runs, ink) = (vec![UNSEEN; count], vec![0.0; count], by_row(&runs, height), vec![0; width * height]);
+        Self { width, height, heights, columns, blocks, cells, tiles, lights, runs, ink }
     }
 
     fn turn(&mut self, noise: &Texture<2>, time: f32) {
         let drift = time * 0.000_25;
         self.cells.iter_mut().for_each(|cell| cell.move_to(noise, drift));
-        for (block, tiles) in self.blocks.iter_mut().zip(self.tiles.chunks_exact_mut(self.cells.len())) {
+        let numbers = self.cells.iter().map(|cell| cell.number / COUNT).collect::<Vec<_>>();
+        let tiles = self.tiles.chunks_exact_mut(self.cells.len()).zip(self.lights.chunks_exact_mut(self.cells.len()));
+        for (block, (tiles, lights)) in self.blocks.iter_mut().zip(tiles) {
+            let turned = time * block.speed;
+            for (light, number) in lights.iter_mut().zip(&numbers) {
+                let phase = number + turned + block.offset;
+                *light = 1.0 / ((phase - shade::floor(phase)) * 30.0) - 0.02;
+            }
             block.axis.move_to(noise, drift);
-            let (x, turned) = (block.axis.place, time * block.speed);
+            let x = block.axis.place;
             let columns = noise.columns(x);
             for (cell, tile) in self.cells.iter().zip(tiles) {
-                let phase = cell.number / COUNT + turned + block.offset;
-                tile.light = 1.0 / ((phase - floor(phase) as f32) * 30.0) - 0.02;
                 tile.is_changed = false;
                 if block.axis.is_moved || cell.is_moved {
                     let levels = Texture::sample(columns, x.part, cell.place);
@@ -212,31 +272,34 @@ impl Page {
             if !tile.is_changed {
                 continue;
             }
-            let column = &self.columns[run.column as usize];
-            let cell = self.cells[run.tile as usize % self.cells.len()].number;
-            let glyph = symbols.place(symbols.step((column.inset * 0.8 + f32::from(tile.glyph)) * -0.25));
-            let (texels, line) = (symbols.columns(glyph), f32::from(tile.line));
+            let Column { inset, slope } = self.columns[run.column as usize];
+            let (cell, line) = (self.cells[run.tile as usize % self.cells.len()].number, f32::from(tile.line));
+            let glyph = symbols.place(symbols.step((inset * 0.8 + f32::from(tile.glyph)) * -0.25));
+            let texels = symbols.columns(glyph);
             let rows = run.first as usize..run.end as usize;
-            let ink = self.ink[rows.start * self.width + run.column as usize..].iter_mut().step_by(self.width);
-            for (ink, height) in ink.zip(&self.heights[rows]) {
-                let place = column.slope * height * -2.0 * COUNT;
-                let place = symbols.place(symbols.step(((place - cell) * 0.8 + line) * -0.25));
-                [*ink] = Texture::sample(texels, glyph.part, place);
+            let mut ink = self.ink[rows.start * self.width + run.column as usize..].iter_mut().step_by(self.width);
+            for some in self.heights[rows].chunks(LANES) {
+                let mut heights = [0.0; LANES];
+                heights[..some.len()].copy_from_slice(some);
+                let places = heights.map(|height| ((slope * height * -2.0 * COUNT - cell) * 0.8 + line) * -0.25);
+                let levels = symbols.write(texels, glyph.part, symbols.steps(places));
+                levels[..some.len()].iter().zip(ink.by_ref()).for_each(|(level, ink)| *ink = *level);
             }
         }
     }
 
     fn light(&self) -> Vec<u8> {
-        let mut pixels = vec![0; self.ink.len() * 4];
-        let (mut lights, mut runs) = (vec![0.0; self.width], self.runs.iter().peekable());
-        let rows = pixels.chunks_exact_mut(self.width * 4).zip(self.ink.chunks_exact(self.width));
-        for (row, (pixels, ink)) in rows.enumerate() {
+        let mut pixels = Vec::with_capacity(self.ink.len() * 4);
+        let (mut lights, mut line) = (vec![0.0; self.width], vec![[0; 4]; self.width]);
+        let mut runs = self.runs.iter().peekable();
+        for (row, ink) in self.ink.chunks_exact(self.width).enumerate() {
             for run in iter::from_fn(|| runs.next_if(|run| run.first as usize == row)) {
-                lights[run.column as usize] = self.tiles[run.tile as usize].light;
+                lights[run.column as usize] = self.lights[run.tile as usize];
             }
-            for ((pixel, ink), light) in pixels.as_chunks_mut().0.iter_mut().zip(ink).zip(&lights) {
+            for ((pixel, ink), light) in line.iter_mut().zip(ink).zip(&lights) {
                 *pixel = lit(*ink, *light).to_le_bytes();
             }
+            pixels.extend_from_slice(line.as_flattened());
         }
         pixels
     }
@@ -248,7 +311,8 @@ fn lit(ink: u16, light: f32) -> u32 {
     let alpha = ink * light;
     let alpha = if alpha > 0.0 { alpha } else { 0.0 };
     let alpha = if alpha < 1.0 { alpha } else { 1.0 };
-    nearest(ink * alpha * 255.0) as u32 * 0x01_0101 | (nearest(alpha * alpha * 255.0) as u32) << 24
+    let color = nearest(ink * alpha * 255.0) as u32;
+    color | (color << 8) | (color << 16) | ((nearest(alpha * alpha * 255.0) as u32) << 24)
 }
 
 pub struct Rain {
@@ -259,11 +323,7 @@ pub struct Rain {
 
 impl Rain {
     pub fn new(symbols: Picture, noise: Picture) -> Option<Self> {
-        Some(Self {
-            symbols: Texture::new(symbols, [1])?,
-            noise: Texture::new(noise, [2, 1])?,
-            page: Page::default(),
-        })
+        Some(Self { symbols: Texture::new(symbols, [1])?, noise: Texture::new(noise, [2, 1])?, page: Page::default() })
     }
 
     pub fn draw(&mut self, width: usize, height: usize, time: f32) -> Option<Image> {
