@@ -76,3 +76,4 @@ cargo run --release -p path-raster --example compare -- page 5
 ```
 
 The second command prints the hashes of cases 0 to 99, the third one measures a page of 4000 letters (`shape`, `tangle`, `strokes`, `glyphs` and `page`).
+A trial of loom-ci touches this file.
