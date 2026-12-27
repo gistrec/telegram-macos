@@ -25,17 +25,23 @@ struct Grain {
 }
 
 impl Grain {
-    fn new(dust: &Dust, rows: usize, [x, y, radius, alpha, shade, ..]: [f32; 8]) -> Option<Self> {
+    fn new(
+        background: f32,
+        canvas: Canvas,
+        origin: [f32; 2],
+        rows: usize,
+        [x, y, radius, alpha, shade, ..]: [f32; 8],
+    ) -> Option<Self> {
         if alpha <= 0.0 || radius <= 0.0 {
             return None;
         }
-        let Canvas { width, height, scale } = dust.canvas;
+        let Canvas { width, height, scale } = canvas;
         let across = |x: f32| smoothstep(4.0, 20.0, x) * smoothstep(4.0, 20.0, width - x);
         let up = |y: f32| smoothstep(4.0, 28.0, y) * smoothstep(8.0, 40.0, height - y);
-        let (x, y) = (dust.origin[0] + x, dust.origin[1] + y);
+        let (x, y) = (origin[0] + x, origin[1] + y);
         let (left, right, low, high) = (across(x - radius), across(x + radius), up(y - radius), up(y + radius));
         let corners = [left * low, right * low, left * high, right * high].map(|corner| corner * alpha);
-        let gray = mix(dust.background, if dust.background > 0.5 { 0.52 } else { 0.8 }, shade);
+        let gray = mix(background, if background > 0.5 { 0.52 } else { 0.8 }, shade);
         let is_seen = corners.iter().any(|corner| *corner > 0.0);
         is_seen.then_some(Self { x: x * scale, y: rows as f32 - y * scale, radius: radius * scale, corners, gray })
     }
@@ -76,8 +82,17 @@ impl Grain {
 }
 
 pub fn draw_grains(dust: &Dust) -> Option<Grains> {
-    let (columns, rows) = dust.canvas.pixels()?;
-    let grains = dust.grains.iter().filter_map(|grain| Grain::new(dust, rows, *grain)).collect::<Vec<_>>();
+    draw_each_grain(dust.background, dust.canvas, dust.origin, dust.grains.iter().copied())
+}
+
+pub fn draw_each_grain(
+    background: f32,
+    canvas: Canvas,
+    origin: [f32; 2],
+    grains: impl Iterator<Item = [f32; 8]>,
+) -> Option<Grains> {
+    let (columns, rows) = canvas.pixels()?;
+    let grains = grains.filter_map(|grain| Grain::new(background, canvas, origin, rows, grain)).collect::<Vec<_>>();
     let first = grains.first()?;
     let (mut least, mut most, mut reach) = ([first.x, first.y], [first.x, first.y], 0f32);
     for grain in &grains {
