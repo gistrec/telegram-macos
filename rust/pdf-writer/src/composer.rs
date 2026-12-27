@@ -123,7 +123,7 @@ impl<'c, 't, 'a, H: Host<'a>> Composer<'c, 't, 'a, H> {
                 _ => atom.width,
             };
             let begins_line = self.placed == 0;
-            if !begins_line && !atom.kind.is_space() && self.position + advance > self.width + TOLERANCE {
+            if !begins_line && !atom.kind.is_space() && self.position + advance > self.width + TOLERANCE + 1.0 {
                 let is_split = !atom.kind.breaks_before() && self.break_at > 0;
                 let end = if is_split { self.break_at } else { self.placed };
                 self.line(end)?;
