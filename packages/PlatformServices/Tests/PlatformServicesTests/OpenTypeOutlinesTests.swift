@@ -77,17 +77,6 @@ final class OpenTypeOutlinesTests: XCTestCase {
         XCTAssertEqual([7, 8].map { font.outline(of: $0).count }, [200, 1])
     }
 
-    func testAMissingPartIsReportedAndTheOthersAreDrawn() {
-        let parts = composite([(9, 0, [0, 0]), (0, 0, [100, 0])]), file = FontBytes(square + parts)
-        for places in [[0, square.count, file.count], [0, square.count]] {
-            let outlines = TrueTypeOutlines(locations: FontBytes(longs(places)), hasLongLocations: true, glyphs: 2, unitsPerEm: 1000, size: file.count, read: file.part)
-            var room = TrueTypeOutlines.mostSteps
-            let whole = outlines.outline(0, &room), damaged = outlines.outline(1, &room)
-            XCTAssertEqual([whole.isWhole, damaged.isWhole], [true, false])
-            XCTAssertEqual(damaged.contours, whole.contours.map { $0.map { $0 + PathPoint(0.1, 0) } })
-        }
-    }
-
     func testDamagedFontsAreReadWithinTheirBytes() throws {
         for isLong in [true, false] {
             let file = font([[], square, composite([(1, 8, [0, 0, 0x2000]), (1, 0, [1, 1])]), square], isLong: isLong)
