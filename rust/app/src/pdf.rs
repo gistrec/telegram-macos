@@ -1,10 +1,10 @@
 use loom_bridge::{LoomBridgeAnswer, bytes, find, keep};
 use std::{
+    collections::HashMap,
     panic::{AssertUnwindSafe, catch_unwind},
     sync::{Arc, Condvar, LazyLock, Mutex, OnceLock, PoisonError},
     thread,
 };
-use telegram_encodings::{Charset, CodePage};
 use telegram_pdf::{
     Dict, Document, MAX_INPUT, Unpack,
     budget::Budget,
@@ -25,6 +25,7 @@ const REPLY_FONTS: u8 = 3;
 const REPLY_OPENED: u8 = 4;
 const REPLY_DRAWN: u8 = 5;
 const REPLY_TEXT: u8 = 6;
+const REPLY_LETTERS: u8 = 7;
 
 fn read_usize(input: &[u8], offset: usize) -> Option<usize> {
     let number = input.get(offset..)?.first_chunk()?;
@@ -35,12 +36,16 @@ fn tagged(tag: u8, content: &[u8]) -> Vec<u8> {
     [&[tag], content].concat()
 }
 
+type Lead = (u32, u8);
+type Letters = Arc<[Option<String>]>;
+
 #[derive(Default)]
-struct FontFiles {
+struct Fonts {
     styles: [OnceLock<Vec<Arc<[u8]>>>; STYLES],
+    letters: Mutex<HashMap<Lead, Letters>>,
 }
 
-impl FontFiles {
+impl Fonts {
     fn add(&self, style: usize, mut input: &[u8]) -> Option<()> {
         let mut files = Vec::new();
         while !input.is_empty() {
@@ -54,12 +59,32 @@ impl FontFiles {
         _ = self.styles.get(style)?.set(files);
         Some(())
     }
+
+    fn letters(&self, lead: Lead) -> Option<Letters> {
+        self.letters.lock().ok()?.get(&lead).cloned()
+    }
+
+    fn add_letters(&self, lead: Lead, mut input: &[u8]) -> Option<()> {
+        let mut letters = vec![None; 256];
+        for letter in &mut letters {
+            let (&count, rest) = input.split_first()?;
+            input = rest;
+            if count != u8::MAX {
+                let (text, rest) = input.split_at_checked(count.into())?;
+                *letter = Some(str::from_utf8(text).ok()?.to_owned());
+                input = rest;
+            }
+        }
+        self.letters.lock().ok()?.insert(lead, letters.into());
+        input.is_empty().then_some(())
+    }
 }
 
 enum WorkerEvent {
     CheckCancel,
     Unpack(Vec<u8>),
     Fonts(usize),
+    Letters(Lead),
     Opened(Vec<(f64, f64)>),
     Drawn(Option<Vec<u8>>),
     Text(Option<String>),
@@ -69,7 +94,7 @@ enum WorkerEvent {
 enum HostMessage {
     CancelReply(bool),
     UnpackReply(Option<Vec<u8>>),
-    FontsReply,
+    Kept,
     Pixels {
         index: usize,
         width: usize,
@@ -87,6 +112,7 @@ enum Phase {
     WaitCancel,
     WaitUnpack,
     WaitFonts(usize),
+    WaitLetters(Lead),
     Ready,
     Closed,
 }
@@ -182,7 +208,7 @@ impl Channel {
 
 struct Host {
     channel: Arc<Channel>,
-    fonts: Arc<FontFiles>,
+    fonts: Arc<Fonts>,
 }
 
 impl Host {
@@ -236,23 +262,19 @@ impl FontSource for Host {
     }
 
     fn decode(&self, encoding: u32, bytes: &[u8]) -> Option<String> {
-        let charset = match encoding {
-            3 => Charset::EucJp,
-            8 => Charset::ShiftJis,
-            0x8000_0422 => return korean(bytes),
-            0x8000_0632 => Charset::Gb18030,
-            0x8000_0A03 => Charset::Big5,
+        let (lead, trail) = match *bytes {
+            [trail] => (0, trail),
+            [lead, trail] => (lead, trail),
             _ => return None,
         };
-        charset.decode(bytes)
+        let lead = (encoding, lead);
+        let letters = self.fonts.letters(lead).or_else(|| {
+            self.channel
+                .worker_send_and_wait(WorkerEvent::Letters(lead));
+            self.fonts.letters(lead)
+        })?;
+        letters[usize::from(trail)].clone()
     }
-}
-
-fn korean(bytes: &[u8]) -> Option<String> {
-    let mut text = Vec::new();
-    CodePage::new(949).decode(bytes, &mut text);
-    let text = String::from_utf8(text).ok()?;
-    (!text.contains(char::REPLACEMENT_CHARACTER)).then_some(text)
 }
 
 fn run_worker(data: Vec<u8>, host: Host) {
@@ -335,7 +357,7 @@ fn dispatch(job: Job) {
 
 struct Session {
     channel: Arc<Channel>,
-    fonts: Arc<FontFiles>,
+    fonts: Arc<Fonts>,
     phase: Mutex<Phase>,
     sizes: OnceLock<Vec<(f64, f64)>>,
     pixels: Mutex<Vec<u8>>,
@@ -348,7 +370,7 @@ impl Drop for Session {
 }
 
 pub fn fonts(_id: u64, _input: &[u8]) -> LoomBridgeAnswer {
-    keep(|_| 0, || Some(Arc::<FontFiles>::default()))
+    keep(|_| 0, || Some(Arc::<Fonts>::default()))
 }
 
 pub fn open(fonts: u64, input: &[u8]) -> LoomBridgeAnswer {
@@ -358,7 +380,7 @@ pub fn open(fonts: u64, input: &[u8]) -> LoomBridgeAnswer {
             if input.is_empty() || input.len() > MAX_INPUT {
                 return None;
             }
-            let fonts = Arc::clone(&*find::<Arc<FontFiles>>(fonts)?);
+            let fonts = Arc::clone(&*find::<Arc<Fonts>>(fonts)?);
             let channel = Arc::new(Channel::new());
             dispatch(Job {
                 data: input.to_vec(),
@@ -395,7 +417,11 @@ pub fn step(id: u64, input: &[u8]) -> LoomBridgeAnswer {
             }
             (Phase::WaitFonts(style), CMD_CONTINUE) => {
                 session.fonts.add(style, rest)?;
-                Some(HostMessage::FontsReply)
+                Some(HostMessage::Kept)
+            }
+            (Phase::WaitLetters(lead), CMD_CONTINUE) => {
+                session.fonts.add_letters(lead, rest)?;
+                Some(HostMessage::Kept)
             }
             (Phase::Ready, CMD_PIXELS) if rest.len() == 24 => Some(HostMessage::Pixels {
                 index: read_usize(rest, 0)?,
@@ -414,6 +440,11 @@ pub fn step(id: u64, input: &[u8]) -> LoomBridgeAnswer {
             WorkerEvent::Fonts(style) => {
                 (Phase::WaitFonts(style), vec![REPLY_FONTS, style as u8])
             }
+            WorkerEvent::Letters((encoding, lead)) => {
+                let mut packet = tagged(REPLY_LETTERS, &encoding.to_le_bytes());
+                packet.push(lead);
+                (Phase::WaitLetters((encoding, lead)), packet)
+            }
             WorkerEvent::Opened(sizes) => {
                 let count = (sizes.len() as u64).to_le_bytes();
                 _ = session.sizes.set(sizes);
@@ -423,9 +454,7 @@ pub fn step(id: u64, input: &[u8]) -> LoomBridgeAnswer {
                 *session.pixels.lock().ok()? = pixels;
                 (Phase::Ready, vec![REPLY_DRAWN])
             }
-            WorkerEvent::Text(Some(text)) => {
-                (Phase::Ready, tagged(REPLY_TEXT, text.as_bytes()))
-            }
+            WorkerEvent::Text(Some(text)) => (Phase::Ready, tagged(REPLY_TEXT, text.as_bytes())),
             WorkerEvent::Drawn(None) | WorkerEvent::Text(None) => (Phase::Ready, vec![REPLY_FAIL]),
             WorkerEvent::Closed => (Phase::Closed, vec![REPLY_FAIL]),
         };
@@ -472,7 +501,7 @@ mod tests {
 
     const SAMPLE: &[u8] = b"%PDF-1.7\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 40 20]>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Courier-Bold>>>>>>>>endobj\n4 0 obj<</Length 47>>stream\n1 0 0 rg 0 0 40 20 re f BT /F 9 Tf (Page) Tj ET\nendstream endobj\n";
 
-    fn host(fonts: &Arc<FontFiles>) -> (Arc<Channel>, WorkerEvent) {
+    fn host(fonts: &Arc<Fonts>) -> (Arc<Channel>, WorkerEvent) {
         let channel = Arc::new(Channel::new());
         dispatch(Job {
             data: SAMPLE.to_vec(),
@@ -495,7 +524,7 @@ mod tests {
 
     #[test]
     fn a_page_is_drawn_and_read_and_asks_for_fonts_once() {
-        let fonts = Arc::<FontFiles>::default();
+        let fonts = Arc::<Fonts>::default();
         let (channel, opened) = host(&fonts);
         assert!(matches!(opened, WorkerEvent::Opened(sizes) if sizes == [(40., 20.)]));
         let page = || HostMessage::Pixels {
@@ -503,22 +532,28 @@ mod tests {
             width: 4,
             height: 2,
         };
-        assert!(matches!(until_done(&channel, Some(page())), WorkerEvent::Fonts(9)));
+        assert!(matches!(
+            until_done(&channel, Some(page())),
+            WorkerEvent::Fonts(9)
+        ));
         fonts.add(9, &[]).expect("no fonts");
-        let drawn = until_done(&channel, Some(HostMessage::FontsReply));
+        let drawn = until_done(&channel, Some(HostMessage::Kept));
         let red = [255, 0, 0, 255].repeat(8);
         assert!(matches!(drawn, WorkerEvent::Drawn(Some(pixels)) if pixels == red));
         let text = until_done(&channel, Some(HostMessage::Text { index: 0 }));
         assert!(matches!(text, WorkerEvent::Text(Some(text)) if text == "Page"));
         channel.host_close();
         let (channel, _) = host(&fonts);
-        assert!(matches!(until_done(&channel, Some(page())), WorkerEvent::Drawn(Some(_))));
+        assert!(matches!(
+            until_done(&channel, Some(page())),
+            WorkerEvent::Drawn(Some(_))
+        ));
         channel.host_close();
     }
 
     #[test]
     fn a_session_that_closes_while_it_waits_for_fonts_ends() {
-        let fonts = Arc::<FontFiles>::default();
+        let fonts = Arc::<Fonts>::default();
         let (channel, _) = host(&fonts);
         let page = HostMessage::Pixels {
             index: 0,
@@ -533,15 +568,31 @@ mod tests {
 
     #[test]
     fn font_files_are_kept_once_and_cut_lists_are_refused() {
-        let fonts = FontFiles::default();
+        let fonts = Fonts::default();
         let list = [&[3, 0, 0, 0, 0, 0, 0, 0][..], b"abc"].concat();
         fonts.add(0, &list).expect("list");
-        fonts.add(1, &[&list[..], &list[..]].concat()).expect("lists");
+        fonts
+            .add(1, &[&list[..], &list[..]].concat())
+            .expect("lists");
         let first = &fonts.styles[0].get().expect("first")[0];
         let second = fonts.styles[1].get().expect("second");
         assert!(second.len() == 2 && second.iter().all(|file| Arc::ptr_eq(first, file)));
         assert!(fonts.add(2, &list[..10]).is_none());
         assert!(fonts.add(2, &list[..5]).is_none());
         assert!(fonts.add(STYLES, &list).is_none());
+    }
+
+    #[test]
+    fn a_row_of_letters_is_whole_or_refused() {
+        let fonts = Fonts::default();
+        let parts: [&[u8]; 4] = [&[255; 65], &[1, b'A'], &[255; 189], &[2, 0xD0, 0x96]];
+        let row = parts.concat();
+        fonts.add_letters((8, 0), &row).expect("row");
+        let letters = fonts.letters((8, 0)).expect("letters");
+        assert_eq!(letters[65].as_deref(), Some("A"));
+        assert_eq!(letters[255].as_deref(), Some("Ж"));
+        assert_eq!(letters.iter().flatten().count(), 2);
+        assert!(fonts.add_letters((8, 1), &row[..257]).is_none());
+        assert!(fonts.letters((8, 1)).is_none());
     }
 }
