@@ -1,6 +1,7 @@
 use loom_bridge::{LoomBridgeAnswer, find, keep};
 use std::sync::Mutex;
-use telegram_media_mix::{Resampler, Size, Track, Transform, place_into};
+use std::thread;
+use telegram_media_mix::{Color, Matrix, Order, Resampler, Size, Track, Transform, place_into};
 
 type KeptResampler = Mutex<(Option<Resampler>, Vec<[f32; 2]>)>;
 
@@ -301,6 +302,43 @@ fn place_run(id: u64, input: &[u8], output: &mut [u8]) -> bool {
     place_into(input, req.src, req.dst, req.transform, output)
 }
 
+fn film_frame(key: u64) -> Option<(Color, Size, Order)> {
+    if key >> 35 != 0 {
+        return None;
+    }
+    let bit = |place: u32| key >> place & 1 != 0;
+    let color = Color {
+        matrix: if bit(32) {
+            Matrix::Bt709
+        } else {
+            Matrix::Bt601
+        },
+        full_range: bit(33),
+    };
+    let size = Size {
+        width: (key & 0xFFFF) as usize,
+        height: (key >> 16 & 0xFFFF) as usize,
+    };
+    size.bytes()?;
+    let order = if bit(34) { Order::Bgra } else { Order::Rgba };
+    Some((color, size, order))
+}
+
+fn film_pixels(key: u64, input: &[u8], output: &mut [u8]) -> bool {
+    let processors = thread::available_parallelism().map_or(1, usize::from) / 2;
+    film_frame(key).is_some_and(|(color, size, order)| {
+        color
+            .pixels(input, size, order, processors, output)
+            .is_some()
+    })
+}
+
+fn film_planes(key: u64, input: &[u8], output: &mut [u8]) -> bool {
+    film_frame(key).is_some_and(|(color, size, order)| {
+        color.planes(input, size, order, 1, output).is_some()
+    })
+}
+
 loom_bridge::border! {
     answer telegram_media_mix_resample_open = resample_open;
     answer telegram_media_mix_track_open = track_open;
@@ -317,6 +355,8 @@ loom_bridge::border! {
     fill telegram_media_mix_add = mix_add;
     fill telegram_media_mix_take = mix_take;
     fill telegram_media_mix_place_run = place_run;
+    fill telegram_media_mix_pixels = film_pixels;
+    fill telegram_media_mix_planes = film_planes;
 }
 
 #[cfg(test)]
@@ -327,6 +367,36 @@ mod tests {
         let text = format!("{answer:?}");
         let id = text.split(['{', ':', ',']).nth(2)?.trim().parse().ok();
         id.filter(|_| text.ends_with("state: 0 }"))
+    }
+
+    #[test]
+    fn a_film_frame_goes_both_ways_and_a_wrong_one_is_left_alone() {
+        let (wide, bgra) = (3 | 1 << 16 | 1 << 32, 1 << 34);
+        let planes = [235, 16, 126, 128, 128, 128, 128];
+        let mut pixels = [7u8; 12];
+        assert!(film_pixels(wide, &planes, &mut pixels));
+        assert_eq!(
+            pixels,
+            [255, 255, 255, 255, 0, 0, 0, 255, 128, 128, 128, 255]
+        );
+        let mut back = [7u8; 7];
+        assert!(film_planes(wide, &pixels, &mut back));
+        assert_eq!(back, planes);
+
+        let red = [255u8, 0, 0, 255].repeat(3);
+        let blue = [0u8, 0, 255, 255].repeat(3);
+        let (mut one, mut other) = ([0u8; 7], [0u8; 7]);
+        assert!(film_planes(wide, &red, &mut one));
+        assert!(film_planes(wide | bgra, &blue, &mut other));
+        assert_eq!(one, other);
+
+        for key in [0, 3, 1 << 16, 4097 | 1 << 16, wide | 1 << 35, wide + 1] {
+            assert!(!film_pixels(key, &planes, &mut pixels));
+            assert!(!film_planes(key, &red, &mut back));
+        }
+        assert!(!film_pixels(wide, &planes[..6], &mut pixels));
+        assert!(!film_planes(wide, &red[..8], &mut back));
+        assert_eq!(back, planes);
     }
 
     #[test]
