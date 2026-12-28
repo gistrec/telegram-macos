@@ -138,7 +138,7 @@ extension ChatCompactChrome {
                     let color = ChatCompactChrome.authorColor(titlePeer, interaction: interaction, presentation: presentation, incoming: incoming, bubbled: false)
                     let name = ChatTextSpans.Segment(titlePeer.displayTitle, link: inAppLink.peerInfo(link: "", peerId: titlePeer.id, action: nil,
                                                                                              openChat: titlePeer.isChannel, postId: nil, callback: interaction.openInfo))
-                    let via = ChatCompactChrome.viaBot(message, interaction: interaction, presentation: presentation, isIncoming: incoming, isList: true)
+                    let via = ChatCompactChrome.nameSuffix(message, interaction: interaction, presentation: presentation, isIncoming: incoming, isList: true)
                     author = ChatTextSpans(segments: [name] + (via.map { [ChatTextSpans.Segment(" ", font: .normal(.text))] + $0 } ?? []), color: color, font: .medium(.text))
                     status = chat == .group ? ChatCompactChrome.authorStatus(titlePeer, message: message, color: color) : nil
                     if let rank {
