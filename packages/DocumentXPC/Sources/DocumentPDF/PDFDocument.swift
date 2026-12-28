@@ -18,7 +18,7 @@ public final class PDFFonts {
 
 public final class PDFDocument {
     private enum Command { static let next: UInt8 = 0, pixels: UInt8 = 1, text: UInt8 = 2 }
-    private enum Reply { static let isCancelled: UInt8 = 1, unpack: UInt8 = 2, fonts: UInt8 = 3, opened: UInt8 = 4, drawn: UInt8 = 5, text: UInt8 = 6 }
+    private enum Reply { static let isCancelled: UInt8 = 1, unpack: UInt8 = 2, fonts: UInt8 = 3, opened: UInt8 = 4, drawn: UInt8 = 5, text: UInt8 = 6, letters: UInt8 = 7 }
 
     private static let mostPixels = 1 << 24
 
@@ -60,10 +60,19 @@ public final class PDFDocument {
             case Reply.isCancelled: command = [Command.next, isCancelled() ? 1 : 0]
             case Reply.unpack: command = Self.inflate(reply).map { [Command.next, 1] + $0 } ?? [Command.next, 0]
             case Reply.fonts: command = [Command.next] + fonts.list(reply[1])
+            case Reply.letters: command = [Command.next] + Self.letters(reply)
             default: return kind == wanted ? reply.dropFirst() : nil
             }
         }
         return nil
+    }
+
+    private static func letters(_ request: [UInt8]) -> [UInt8] {
+        let encoding = String.Encoding(rawValue: UInt(integer(request[1 ..< 5]))), lead = request[5]
+        return (UInt8.min ... .max).reduce(into: []) { bytes, trail in
+            let text = String(data: Data(lead == 0 ? [trail] : [lead, trail]), encoding: encoding).map { Array($0.utf8) }
+            bytes += [text.map { UInt8($0.count) } ?? 255] + (text ?? [])
+        }
     }
 
     private static func inflate(_ request: [UInt8]) -> [UInt8]? {
