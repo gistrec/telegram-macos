@@ -1,7 +1,8 @@
 mod cases;
 
 use cases::{ALIGNMENTS, Case, LAYOUT, TestFont};
-use telegram_pdf_writer::{Layout, MAXIMUM_TEXT_UNITS, Run, Style, needs_shaping};
+use open_type::Face;
+use telegram_pdf_writer::{FontFile, Host, Layout, MAXIMUM_TEXT_UNITS, Run, Style, document, lay_out, needs_shaping};
 
 fn text_of(case: &Case) -> String {
     case.document().expect("a document").into_iter().map(char::from).collect()
@@ -175,4 +176,64 @@ fn runs_have_to_cover_the_text() {
     let mut short = case("ab");
     short.runs.clear();
     assert!(short.document().is_none());
+}
+
+struct Parts<'a> {
+    whole: &'a [u8],
+    without_glyphs: &'a [u8],
+    known: Vec<(usize, usize)>,
+    asked: Vec<(usize, usize)>,
+}
+
+impl<'a> Host<'a> for Parts<'a> {
+    fn font_file(&mut self, _: usize) -> Option<usize> {
+        Some(0)
+    }
+
+    fn plain_font_file(&mut self, _: usize) -> Option<usize> {
+        None
+    }
+
+    fn font_file_containing(&mut self, _: char, _: usize) -> Option<usize> {
+        None
+    }
+
+    fn open(&mut self, _: usize) -> Option<FontFile<'a>> {
+        Some(FontFile { bytes: self.without_glyphs, face: 0, is_slanted: false })
+    }
+
+    fn composed(&mut self, letter: &str) -> String {
+        letter.to_owned()
+    }
+
+    fn outline(&mut self, _: usize, start: usize, count: usize) -> Option<&'a [u8]> {
+        if !self.known.contains(&(start, count)) {
+            self.asked.push((start, count));
+            return None;
+        }
+        Face::faces(self.whole).first()?.bytes(b"glyf", start, count)
+    }
+}
+
+#[test]
+fn glyphs_can_come_later_than_the_layout() {
+    let whole = TestFont { is_composite: true, ..TestFont::new("abcdefgh") }.bytes();
+    let mut without_glyphs = whole.clone();
+    let record = without_glyphs.windows(4).position(|tag| tag == b"glyf").expect("a table of glyphs");
+    without_glyphs[record + 8..record + 16].fill(0);
+    let runs = [Run { end: 2, style: Style::default() }];
+    let mut host = Parts { whole: &whole, without_glyphs: &without_glyphs, known: Vec::new(), asked: Vec::new() };
+    let mut pages = lay_out("ch", &runs, &LAYOUT, &mut host).expect("pages");
+    let mut rounds = Vec::new();
+    let file = loop {
+        if let Some(file) = pages.finish(&mut host) {
+            break file;
+        }
+        assert!(!host.asked.is_empty());
+        rounds.push(host.asked.len());
+        host.known.append(&mut host.asked);
+    };
+    assert_eq!(rounds, [3, 2]);
+    host.without_glyphs = &whole;
+    assert_eq!(Some(file), document("ch", &runs, &LAYOUT, &mut host));
 }
