@@ -64,11 +64,7 @@ mod tests {
     }
 
     fn answer_id(answer: LoomBridgeAnswer) -> Option<u64> {
-        let text = format!("{answer:?}");
-        if !text.ends_with("state: 0 }") {
-            return None;
-        }
-        text.split(['{', ':', ',']).nth(2)?.trim().parse().ok()
+        (answer.state == 0).then_some(answer.id)
     }
 
     #[test]

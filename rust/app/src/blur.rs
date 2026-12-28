@@ -71,9 +71,7 @@ mod tests {
     use super::*;
 
     fn id(answer: LoomBridgeAnswer) -> Option<u64> {
-        let text = format!("{answer:?}");
-        let id = text.split(['{', ':', ',']).nth(2)?.trim().parse().ok();
-        id.filter(|_| text.ends_with("state: 0 }"))
+        (answer.state == 0).then_some(answer.id)
     }
 
     fn i64_bytes(values: &[i64]) -> Vec<u8> {

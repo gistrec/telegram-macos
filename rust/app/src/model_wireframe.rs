@@ -159,14 +159,12 @@ mod tests {
     use super::*;
 
     fn answer_parts(answer: LoomBridgeAnswer) -> Option<(u64, usize)> {
-        let text = format!("{answer:?}");
-        if !text.ends_with("state: 0 }") {
+        if answer.state != 0 {
             return None;
         }
-        let mut parts = text.split(['{', ':', ',']);
-        let id = parts.nth(2)?.trim().parse().ok()?;
-        let length = parts.nth(1)?.trim().parse().ok()?;
-        Some((id, length))
+        let text = format!("{answer:?}");
+        let length = text.split(['{', ':', ',']).nth(4)?.trim().parse().ok()?;
+        Some((answer.id, length))
     }
 
     #[test]

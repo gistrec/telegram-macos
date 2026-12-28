@@ -329,10 +329,8 @@ mod tests {
     }
 
     fn kept(answer: LoomBridgeAnswer) -> u64 {
-        let text = format!("{answer:?}");
-        assert!(text.ends_with("state: 0 }"), "{text}");
-        let id = text.split(&[' ', ',']).nth(3);
-        id.and_then(|id| id.parse().ok()).unwrap()
+        assert_eq!(answer.state, 0, "{answer:?}");
+        answer.id
     }
 
     #[test]

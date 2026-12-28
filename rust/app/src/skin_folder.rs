@@ -79,12 +79,10 @@ mod tests {
     use loom_bridge::find;
 
     fn result(answer: LoomBridgeAnswer) -> Option<Vec<u8>> {
-        let text = format!("{answer:?}");
-        if !text.ends_with("state: 0 }") {
+        if answer.state != 0 {
             return None;
         }
-        let id: u64 = text.split(['{', ':', ',']).nth(2)?.trim().parse().ok()?;
-        Some(find::<Vec<u8>>(id)?.as_ref().clone())
+        Some(find::<Vec<u8>>(answer.id)?.as_ref().clone())
     }
 
     fn fields(values: &[&str]) -> Vec<u8> {

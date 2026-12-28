@@ -263,11 +263,7 @@ mod tests {
     use loom_bridge::find;
 
     fn answer_id(answer: LoomBridgeAnswer) -> Option<u64> {
-        let text = format!("{answer:?}");
-        if !text.ends_with("state: 0 }") {
-            return None;
-        }
-        text.split(['{', ':', ',']).nth(2)?.trim().parse().ok()
+        (answer.state == 0).then_some(answer.id)
     }
 
     fn push_u32(out: &mut Vec<u8>, value: u32) {

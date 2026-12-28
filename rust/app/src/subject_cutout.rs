@@ -132,9 +132,7 @@ mod tests {
     use super::*;
 
     fn id(answer: LoomBridgeAnswer) -> Option<u64> {
-        let text = format!("{answer:?}");
-        let id = text.split(['{', ':', ',']).nth(2)?.trim().parse().ok()?;
-        text.ends_with("state: 0 }").then_some(id)
+        (answer.state == 0).then_some(answer.id)
     }
 
     #[test]
@@ -147,7 +145,7 @@ mod tests {
         input.extend_from_slice(&[255u8; 64]);
         let session = id(open(0, &input)).unwrap();
         assert!(cancel(session, &[], &mut []));
-        assert!(format!("{:?}", read(session, &[])).ends_with("state: 0 }"));
-        assert!(!format!("{:?}", cut(session, &[])).ends_with("state: 0 }"));
+        assert_eq!(read(session, &[]).state, 0);
+        assert_ne!(cut(session, &[]).state, 0);
     }
 }

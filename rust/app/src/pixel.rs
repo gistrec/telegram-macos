@@ -109,14 +109,13 @@ mod tests {
     }
 
     fn opened(words: [u64; 7]) -> Option<(u64, usize)> {
-        let text = format!("{:?}", open(0, &pack(words)));
-        if !text.ends_with("state: 0 }") {
+        let answer = open(0, &pack(words));
+        if answer.state != 0 {
             return None;
         }
-        let mut parts = text.split(['{', ':', ',']);
-        let id = parts.nth(2)?.trim().parse().ok()?;
-        let length = parts.nth(1)?.trim().parse().ok()?;
-        Some((id, length))
+        let text = format!("{answer:?}");
+        let length = text.split(['{', ':', ',']).nth(4)?.trim().parse().ok()?;
+        Some((answer.id, length))
     }
 
     #[test]
@@ -129,7 +128,7 @@ mod tests {
         assert!(opened([1, 1, 4, 0, 0, 3, 0]).is_none());
         assert!(opened([1, 1, 4, 0, 0, 1, f64::NAN.to_bits()]).is_none());
         assert!(opened([4097, 4096, 4097 * 4, 0, 0, 1, 0.5f64.to_bits()]).is_none());
-        assert!(!format!("{:?}", open(0, &[0; 55])).ends_with("state: 0 }"));
+        assert_ne!(open(0, &[0; 55]).state, 0);
     }
 
     #[test]

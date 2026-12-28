@@ -28,9 +28,11 @@ mod tests {
     use loom_bridge::find;
 
     fn answer(table: usize, input: &[u8]) -> Option<Vec<u8>> {
-        let text = format!("{:?}", article(table as u64, input));
-        let id = text.split(['{', ':', ',']).nth(2)?.trim().parse().ok().filter(|_| text.ends_with("state: 0 }"))?;
-        Some(find::<Vec<u8>>(id)?.as_ref().clone())
+        let answer = article(table as u64, input);
+        if answer.state != 0 {
+            return None;
+        }
+        Some(find::<Vec<u8>>(answer.id)?.as_ref().clone())
     }
 
     fn numbers(values: &[u32]) -> Vec<u8> {

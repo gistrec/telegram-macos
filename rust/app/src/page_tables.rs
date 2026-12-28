@@ -264,11 +264,7 @@ mod tests {
     use super::*;
 
     fn answer_id(answer: LoomBridgeAnswer) -> Option<u64> {
-        let text = format!("{answer:?}");
-        if !text.ends_with("state: 0 }") {
-            return None;
-        }
-        text.split(['{', ':', ',']).nth(2)?.trim().parse().ok()
+        (answer.state == 0).then_some(answer.id)
     }
 
     fn pack_i32(vals: &[i32]) -> Vec<u8> {
