@@ -32,16 +32,33 @@ impl Block {
     }
 }
 
-fn blocks(
-    total: usize,
-    compressed: bool,
-    source: impl FnOnce(&mut dyn FnMut(&[u8]) -> Option<()>) -> Option<()>,
-    mut send: impl FnMut(Block) -> Option<Block>,
-) -> Option<()> {
-    let mut part = Block::new(total, compressed);
+#[derive(Clone, Copy)]
+enum Source<'a> {
+    Rows { bytes: &'a [u8], stride: usize },
+    Plain(&'a [u8]),
+}
+
+impl Source<'_> {
+    fn total(self) -> usize {
+        match self {
+            Self::Rows { bytes, stride } => bytes.len() + bytes.len() / stride,
+            Self::Plain(bytes) => bytes.len(),
+        }
+    }
+
+    fn send(self, compressed: bool, mut write: impl FnMut(&[u8]) -> Option<()>) -> Option<()> {
+        match self {
+            Self::Rows { bytes, stride } => filter::rows(bytes, stride, compressed, write),
+            Self::Plain(bytes) => write(bytes),
+        }
+    }
+}
+
+fn blocks(source: Source, compressed: bool, mut send: impl FnMut(Block) -> Option<Block>) -> Option<()> {
+    let mut part = Block::new(source.total(), compressed);
     let mut history = Vec::new();
     let mut dropped = 0;
-    source(&mut |mut piece| {
+    source.send(compressed, |mut piece| {
         while !piece.is_empty() {
             if part.input().len() == SEGMENT {
                 if compressed {
@@ -105,27 +122,21 @@ pub fn write(file: &mut Vec<u8>, bytes: &[u8], stride: usize, compressed: bool, 
         }
         file.truncate(start);
     }
-    let total = bytes.len() + bytes.len() / stride;
-    serial(file, total, compressed, MAXIMUM_POSITION, |write| filter::rows(bytes, stride, compressed, write));
+    serial(file, Source::Rows { bytes, stride }, compressed, MAXIMUM_POSITION);
 }
 
 pub fn zlib(bytes: &[u8]) -> Vec<u8> {
     let mut file = vec![0x78, 1];
-    serial(&mut file, bytes.len(), true, MAXIMUM_POSITION, |write| write(bytes));
+    serial(&mut file, Source::Plain(bytes), true, MAXIMUM_POSITION);
     file
 }
 
-fn serial(
-    file: &mut Vec<u8>,
-    total: usize,
-    compressed: bool,
-    maximum_position: u32,
-    source: impl FnOnce(&mut dyn FnMut(&[u8]) -> Option<()>) -> Option<()>,
-) {
+fn serial(file: &mut Vec<u8>, source: Source, compressed: bool, maximum_position: u32) {
     let mut stream = Stream::default();
+    let total = source.total();
     let mut origin = 0;
     let mut heads = if compressed { vec![MISSING; WINDOW] } else { Vec::new() };
-    blocks(total, compressed, source, |mut part| {
+    blocks(source, compressed, |mut part| {
         if compressed {
             part.dropped -= origin;
             if part.dropped > maximum_position {
@@ -170,9 +181,7 @@ fn parallel(file: &mut Vec<u8>, bytes: &[u8], stride: usize, workers: usize) -> 
             .ok()?;
         let mut heads = vec![MISSING; WINDOW];
         let produce = |sender: SyncSender<Block>, mut dictionary: Option<&mut [u32]>| {
-            let total = bytes.len() + bytes.len() / stride;
-            let source = |write: &mut dyn FnMut(&[u8]) -> Option<()>| filter::rows(bytes, stride, true, write);
-            blocks(total, true, source, |mut part| {
+            blocks(Source::Rows { bytes, stride }, true, |mut part| {
                 if let Some(heads) = dictionary.as_deref_mut() {
                     part.matches(heads);
                 }
@@ -484,7 +493,7 @@ mod tests {
         let bytes: Vec<u8> = (0..200_000usize).flat_map(|i| words[i * i % 4999]).collect();
         let write = |maximum_position| {
             let mut file = Vec::new();
-            serial(&mut file, bytes.len(), true, maximum_position, |write| write(&bytes));
+            serial(&mut file, Source::Plain(&bytes), true, maximum_position);
             file
         };
         let file = write(MAXIMUM_POSITION);
