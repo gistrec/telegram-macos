@@ -504,7 +504,7 @@ OPTIONAL_RESOURCE_GLOBS = {
     "lottie": ("*.json", "*.tgs"),
     "audio": ("[!.]*",),
     "notifies": ("[!.]*",),
-    "premium": ("[!.]*",),
+    "premium": ("**/[!.]*",),
     "sounds": ("[!.]*",),
 }
 
