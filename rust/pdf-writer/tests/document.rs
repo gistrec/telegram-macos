@@ -2,7 +2,9 @@ mod cases;
 
 use cases::{ALIGNMENTS, Case, LAYOUT, TestFont};
 use open_type::Face;
-use telegram_pdf_writer::{FontFile, Host, Layout, MAXIMUM_TEXT_UNITS, Run, Style, document, lay_out, needs_shaping};
+use telegram_pdf_writer::{
+    FontFile, Host, Layout, MAXIMUM_TEXT_UNITS, Run, Style, composable_letters, document, lay_out, needs_shaping,
+};
 
 fn text_of(case: &Case) -> String {
     case.document().expect("a document").into_iter().map(char::from).collect()
@@ -176,6 +178,11 @@ fn runs_have_to_cover_the_text() {
     let mut short = case("ab");
     short.runs.clear();
     assert!(short.document().is_none());
+}
+
+#[test]
+fn every_letter_outside_ascii_is_listed_once() {
+    assert_eq!(composable_letters("a\r\nйe\u{301}й b\u{308}e\u{301}漢"), ["й", "e\u{301}", "b\u{308}", "漢"]);
 }
 
 struct Parts<'a> {

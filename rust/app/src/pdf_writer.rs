@@ -1,9 +1,9 @@
 use loom_bridge::{LoomBridgeAnswer, bytes, find, keep};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Mutex;
-use telegram_characters::cluster_end;
 use telegram_pdf_writer::{
-    Alignment, FontFile, Host, Layout, Pages, Run, Style, lay_out, needs_shaping, stored,
+    Alignment, FontFile, Host, Layout, Pages, Run, Style, composable_letters, lay_out,
+    needs_shaping, stored,
 };
 
 const UNKNOWN: u64 = u64::MAX;
@@ -296,20 +296,10 @@ fn letters(id: u64, _: &[u8]) -> LoomBridgeAnswer {
     bytes(|| {
         let job = find::<Mutex<Job>>(id)?;
         let job = job.lock().ok()?;
-        let (text, input) = (job.text.as_str(), job.text.as_bytes());
-        let (mut known, mut answer, mut at) = (HashSet::new(), Vec::new(), 0);
-        while at < input.len() {
-            if input[at] < 0x80 && input.get(at + 1).is_none_or(|&next| next < 0x80) {
-                at += 1;
-                continue;
-            }
-            let end = cluster_end(text, at);
-            let letter = &text[at..end];
-            at = end;
-            if !letter.is_ascii() && known.insert(letter) {
-                answer.extend_from_slice(&(letter.len() as u64).to_le_bytes());
-                answer.extend_from_slice(letter.as_bytes());
-            }
+        let mut answer = Vec::new();
+        for letter in composable_letters(&job.text) {
+            answer.extend_from_slice(&(letter.len() as u64).to_le_bytes());
+            answer.extend_from_slice(letter.as_bytes());
         }
         Some(answer)
     })

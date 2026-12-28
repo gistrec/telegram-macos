@@ -1026,7 +1026,6 @@ dependencies = [
  "telegram-assistant-motion",
  "telegram-call-pixels",
  "telegram-canvas-strokes",
- "telegram-characters",
  "telegram-chart-columns",
  "telegram-chat-changes",
  "telegram-chat-position",

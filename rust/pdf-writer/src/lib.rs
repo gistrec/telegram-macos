@@ -13,7 +13,7 @@ mod test_font;
 mod typeface;
 
 pub use composer::Pages;
-pub use letters::needs_shaping;
+pub use letters::{composable_letters, needs_shaping};
 pub use store::stored;
 pub use style::{Alignment, Layout, Run, Style};
 

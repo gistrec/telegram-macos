@@ -2,8 +2,9 @@ use crate::typeface::Typeface;
 use crate::{FontFile, Host};
 use open_type::Face;
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::RangeInclusive;
+use telegram_characters::cluster_end;
 
 const SHAPED_SCRIPTS: [RangeInclusive<char>; 14] = [
     '\u{590}'..='\u{8FF}',
@@ -26,6 +27,24 @@ const COMMON: usize = 0x590;
 pub fn needs_shaping(text: &str) -> bool {
     let is_shaped = |scalar: char| scalar >= '\u{590}' && SHAPED_SCRIPTS.iter().any(|script| script.contains(&scalar));
     !text.is_ascii() && text.chars().any(is_shaped)
+}
+
+pub fn composable_letters(text: &str) -> Vec<&str> {
+    let bytes = text.as_bytes();
+    let (mut known, mut letters, mut at) = (HashSet::new(), Vec::new(), 0);
+    while at < bytes.len() {
+        if bytes[at] < 0x80 && bytes.get(at + 1).is_none_or(|&next| next < 0x80) {
+            at += 1;
+            continue;
+        }
+        let end = cluster_end(text, at);
+        let letter = &text[at..end];
+        at = end;
+        if !letter.is_ascii() && known.insert(letter) {
+            letters.push(letter);
+        }
+    }
+    letters
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
