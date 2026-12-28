@@ -180,7 +180,6 @@ final class PDFFile {
                 guard var reader = PDFWire(reply, bytes), reader.byte() == replyUnpack,
                       let limit = reader.u64(), reader.syncBudget(budget),
                       let filter = reader.string(), var settings = reader.dictionary(), let input = reader.bytes() else { return nil }
-                settings["Predictor"] = nil
                 let output = PDFFilters.unpack(filter, input, settings, budget, Int(min(limit, UInt64(Int.max))))
                 packet = [cmdContinue, output != nil ? 1 : 0]
                 appendBudget(budget, to: &packet)
