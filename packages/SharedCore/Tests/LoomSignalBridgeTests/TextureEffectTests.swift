@@ -75,28 +75,25 @@ final class TextureEffectTests: XCTestCase {
         XCTAssertNil(Hosts.current.textureEffect(vertex: "other", fragment: "other", images: [], opacity: 1, frame: frame))
     }
 
-    private final class Pictures: LoomPictureBackend {
-        func image(of picture: LoomVectorPicture) -> LoomPixelImage? { nil }
-        func image(from data: Data, size: CGSize?, scale: CGFloat) -> LoomPixelImage? { data == Data("symbols".utf8) ? symbols : data == Data("noise".utf8) ? noise : nil }
-    }
-
     func testTheHostLoadsThePicturesOfTheApp() throws {
-        let folder = try XCTUnwrap(Bundle.main.resourceURL), names = ["rain-symbols.test", "rain-noise.test"]
-        for (name, content) in zip(names, ["symbols", "noise"]) { try Data(content.utf8).write(to: folder.appendingPathComponent(name)) }
-        let previous = LoomPictureBackends.current, pictures = Pictures()
-        LoomPictureBackends.current = pictures
-        defer {
-            LoomPictureBackends.current = previous
-            for name in names { try? FileManager.default.removeItem(at: folder.appendingPathComponent(name)) }
+        let folder = try XCTUnwrap(Bundle.main.resourceURL), names = ["rain-symbols.test", "rain-noise.test"], files = names.map { folder.appendingPathComponent($0) }
+        for (file, content) in zip(files, ["symbols", "noise"]) { try Data(content.utf8).write(to: file) }
+        defer { files.forEach { try? FileManager.default.removeItem(at: $0) } }
+        func painter(_ vertex: String, _ fragment: String, _ images: [String]) -> RainPainter? {
+            RainPainter(vertex: vertex, fragment: fragment, images: images) { $0 == Data("symbols".utf8) ? Self.symbols : $0 == Data("noise".utf8) ? Self.noise : nil }
         }
-        func effect(_ vertex: String, _ fragment: String, _ images: [String]) -> LoomHostedLayer? { Hosts.current.textureEffect(vertex: vertex, fragment: fragment, images: images, opacity: 0.6) { _, _, _, _ in nil } }
-        let layer = try XCTUnwrap(effect("matrixVertex", "matrixFragment", names))
-        XCTAssertEqual((layer.mountLayer as? SimpleLayer)?.opacity, 0.6)
-        XCTAssertTrue(layer.playsMedia)
-        for (vertex, fragment) in [("matrixVertex", "other"), ("other", "matrixFragment")] { XCTAssertNil(effect(vertex, fragment, names)) }
-        for images in [[names[0]], names + ["missing"]] { XCTAssertNil(effect("matrixVertex", "matrixFragment", images)) }
-        try Data("damaged".utf8).write(to: folder.appendingPathComponent(names[1]))
-        XCTAssertNil(effect("matrixVertex", "matrixFragment", names))
+        func painted(_ painter: RainPainter?) throws -> Bool? {
+            var answer: Bool?
+            try XCTUnwrap(painter).paint((24, 16, 0)) { answer = $0 }
+            return wait { answer != nil } ? answer : nil
+        }
+        let rain = painter("matrixVertex", "matrixFragment", names)
+        XCTAssertEqual(try painted(rain), true)
+        compare(try XCTUnwrap(rain?.layer.picture), with: Self.still)
+        for (vertex, fragment, images) in [("matrixVertex", "other", names), ("other", "matrixFragment", names), ("matrixVertex", "matrixFragment", [names[0]]), ("matrixVertex", "matrixFragment", names + ["missing"])] { XCTAssertNil(painter(vertex, fragment, images)) }
+        for file in files { try Data().write(to: file) }
+        XCTAssertEqual(try painted(painter("matrixVertex", "matrixFragment", names)), false)
+        XCTAssertEqual(Hosts.current.textureEffect(vertex: "matrixVertex", fragment: "matrixFragment", images: names, opacity: 1) { _, _, _, _ in nil }?.playsMedia, true)
     }
 
     private final class Clock {
