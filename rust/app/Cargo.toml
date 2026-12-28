@@ -85,6 +85,7 @@ telegram-video-trim = { path = "../video-trim" }
 telegram-duck-wire = { path = "../duck-wire" }
 telegram-png-pixels = { path = "../png-pixels" }
 telegram-png-writer = { path = "../png-writer" }
+telegram-pdf-writer = { path = "../pdf-writer" }
 telegram-subject-cutout = { path = "../subject-cutout" }
 telegram-news-avatars = { path = "../news-avatars" }
 telegram-news-changes = { path = "../news-changes" }
