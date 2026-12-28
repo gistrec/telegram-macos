@@ -1804,6 +1804,14 @@ class ChannelTests(unittest.TestCase):
                 self.assertNotIn("-DSTABLE", self.conditions(system, "debug"))
 
 
+class ResourceListTests(unittest.TestCase):
+    def test_the_pictures_of_the_falling_symbols_lie_next_to_the_program(self):
+        page = (build.ROOT / "packages/PremiumUI/Sources/PremiumUI/PremiumBoardingFeaturesController.swift").read_text(encoding="utf-8")
+        named = re.findall(r'"([^"]+)"', re.search(r"images: \[(.+)\]", page)[1])
+        self.assertEqual(len(named), 2)
+        self.assertLessEqual(set(named), {file.name for file in build.resources()})
+
+
 class RecordTests(unittest.TestCase):
     def test_a_record_holds_until_a_source_or_a_product_changes(self):
         with tempfile.TemporaryDirectory() as folder:
