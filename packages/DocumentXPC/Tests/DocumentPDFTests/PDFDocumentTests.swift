@@ -110,24 +110,40 @@ final class PDFDocumentTests: XCTestCase {
         try PDFSample.check(hidden, [(10, 10, PDFSample.white)])
     }
 
-    func testPackedObjectsAreRead() throws {
-        var data = Data("%PDF-1.5\n".utf8)
+    func testPackedObjectsAreRead() throws { try PDFSample.check(packed { bytes, _ in ("", bytes) }, [(10, 10, PDFSample.blue)]) }
+
+    func testPackedObjectsAndTheirTableMayHaveAPredictor() throws {
+        let data = packed { bytes, columns in
+            let row = [UInt8](repeating: 0, count: columns), padded = bytes + [UInt8](repeating: 32, count: (columns - bytes.count % columns) % columns)
+            let rows = stride(from: 0, to: padded.count, by: columns).flatMap { start in
+                [2] + zip(padded[start ..< start + columns], start == 0 ? row[...] : padded[start - columns ..< start]).map { $0 &- $1 }
+            }
+            let sums = rows.reduce((1, 0)) { sums, byte in ((sums.0 + Int(byte)) % 65521, (sums.1 + sums.0 + Int(byte)) % 65521) }
+            let size = [UInt8(rows.count & 255), UInt8(rows.count >> 8)], check = [sums.1 >> 8, sums.1 & 255, sums.0 >> 8, sums.0 & 255].map { UInt8($0) }
+            return ("/Filter/FlateDecode/DecodeParms<</Predictor 12/Columns \(columns)>>", [0x78, 1, 1] + size + size.map { ~$0 } + rows + check)
+        }
+        try PDFSample.check(data, [(10, 10, PDFSample.blue)])
+    }
+
+    private func packed(_ stored: ([UInt8], Int) -> (String, [UInt8])) -> Data {
         let inner = ["<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R]/Count 1>>", "<</Type/Page/MediaBox[0 0 40 20]/Parent 2 0 R/Contents 4 0 R>>"]
-        var places: [Int] = [], header = "", body = ""
+        var data = Data("%PDF-1.5\n".utf8), places: [Int] = [], header = "", body = ""
         for (index, text) in inner.enumerated() {
             header += "\(index + 1) \(body.utf8.count) "
             body += text + " "
         }
-        for text in ["4 0 obj<</Length 24>>stream\n0 0 1 rg 0 0 40 20 re f \nendstream endobj\n", "5 0 obj<</Type/ObjStm/N 3/First \(header.utf8.count)/Length \(header.utf8.count + body.utf8.count)>>stream\n\(header)\(body)\nendstream endobj\n"] {
+        func add(_ text: String, _ stream: (String, [UInt8])) {
             places.append(data.count)
-            data += Data(text.utf8)
+            data += Data("\(places.count + 3) 0 obj<<\(text)\(stream.0)/Length \(stream.1.count)>>stream\n".utf8) + Data(stream.1) + Data("\nendstream endobj\n".utf8)
         }
+        add("", ("", Array("0 0 1 rg 0 0 40 20 re f ".utf8)))
+        add("/Type/ObjStm/N 3/First \(header.utf8.count)", stored(Array((header + body).utf8), 7))
         let start = data.count
         var table: [UInt8] = [0, 0, 0, 0]
         for index in 0 ..< 3 { table += [2, 0, 5, UInt8(index)] }
         for place in places + [start] { table += [1, UInt8(place >> 8), UInt8(place & 255), 0] }
-        data += Data("6 0 obj<</Type/XRef/Size 7/W[1 2 1]/Root 1 0 R/Length \(table.count)>>stream\n".utf8) + Data(table) + Data("\nendstream endobj\nstartxref\n\(start)\n%%EOF".utf8)
-        try PDFSample.check(data, [(10, 10, PDFSample.blue)])
+        add("/Type/XRef/Size 7/W[1 2 1]/Root 1 0 R", stored(table, 4))
+        return data + Data("startxref\n\(start)\n%%EOF".utf8)
     }
 
     func testFilesLockedWithoutAPasswordOpen() throws {
