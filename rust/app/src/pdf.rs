@@ -1,12 +1,15 @@
 use loom_bridge::{LoomBridgeAnswer, bytes, find, keep};
 use std::{
+    cell::OnceCell,
     panic::{AssertUnwindSafe, catch_unwind},
     sync::{Arc, Condvar, LazyLock, Mutex, PoisonError},
     thread,
 };
+use telegram_encodings::Charset;
 use telegram_pdf::{
     Dict, File, MAX_INPUT, Object, Reference, Unpack,
-    budget::Budget,
+    budget::{Budget, PAGE_WORK},
+    font::{Family, FontSource, Style},
     names::{DINGBATS, GLYPHS, MAC, SYMBOL, WINDOWS},
 };
 
@@ -21,6 +24,8 @@ const CMD_PAGE_SIZE: u8 = 1;
 const CMD_PAGE: u8 = 2;
 const CMD_LOAD: u8 = 3;
 const CMD_PLAIN: u8 = 4;
+const CMD_PIXELS: u8 = 5;
+const CMD_TEXT: u8 = 6;
 
 const REPLY_FAIL: u8 = 0;
 const REPLY_CHECK_CANCEL: u8 = 1;
@@ -30,6 +35,7 @@ const REPLY_PAGE_SIZE: u8 = 4;
 const REPLY_PAGE: u8 = 5;
 const REPLY_OBJECT: u8 = 6;
 const REPLY_BYTES: u8 = 7;
+const REPLY_FONTS: u8 = 8;
 
 const OBJ_NULL: u8 = 0;
 const OBJ_FALSE: u8 = 1;
@@ -252,6 +258,7 @@ fn read_budget(input: &[u8], offset: usize) -> Option<BudgetSnapshot> {
 
 enum WorkerEvent {
     CheckCancel,
+    Fonts(Vec<u8>),
     Unpack(Vec<u8>),
     Opened(Vec<u8>),
     CommandDone(Vec<u8>),
@@ -260,6 +267,15 @@ enum WorkerEvent {
 
 enum HostMessage {
     CancelReply(bool),
+    Fonts(Vec<Vec<u8>>),
+    Pixels {
+        index: usize,
+        width: usize,
+        height: usize,
+    },
+    Text {
+        index: usize,
+    },
     UnpackReply {
         ok: bool,
         budget: BudgetSnapshot,
@@ -290,6 +306,7 @@ enum Phase {
     Initial,
     WaitCancel,
     WaitUnpack,
+    WaitFonts,
     Ready,
     Closed,
 }
@@ -424,6 +441,66 @@ impl Unpack for HostUnpacker {
     }
 }
 
+struct HostFonts {
+    channel: Arc<Channel>,
+    sets: [OnceCell<Vec<Vec<u8>>>; 12],
+}
+
+impl FontSource for HostFonts {
+    fn replacements(&self, style: Style) -> Vec<&[u8]> {
+        let family = match style.family {
+            Family::Sans => 0,
+            Family::Serif => 1,
+            Family::Mono => 2,
+        };
+        let index = family * 4 + usize::from(style.italic) * 2 + usize::from(style.bold);
+        let files = self.sets[index].get_or_init(|| {
+            let packet = vec![REPLY_FONTS, index as u8];
+            match self
+                .channel
+                .worker_send_and_wait(WorkerEvent::Fonts(packet))
+            {
+                HostMessage::Fonts(files) => files,
+                _ => Vec::new(),
+            }
+        });
+        files.iter().map(Vec::as_slice).collect()
+    }
+
+    fn decode(&self, encoding: u32, bytes: &[u8]) -> Option<String> {
+        match encoding {
+            3 => Charset::EucJp,
+            8 => Charset::ShiftJis,
+            0x8000_0422 => Charset::EucKr,
+            0x8000_0632 => Charset::Gb18030,
+            0x8000_0A03 => Charset::Big5,
+            _ => return None,
+        }
+        .decode(bytes)
+    }
+}
+
+fn read_fonts(mut input: &[u8]) -> Option<Vec<Vec<u8>>> {
+    let mut files = Vec::new();
+    while !input.is_empty() {
+        let count = usize::try_from(read_u64(input, 0)?).ok()?;
+        input = &input[8..];
+        files.push(input.get(..count)?.to_vec());
+        input = &input[count..];
+    }
+    Some(files)
+}
+
+fn tagged(answer: Option<Vec<u8>>) -> Vec<u8> {
+    let Some(answer) = answer else {
+        return vec![REPLY_FAIL];
+    };
+    let mut out = Vec::with_capacity(1 + answer.len());
+    out.push(REPLY_BYTES);
+    out.extend_from_slice(&answer);
+    out
+}
+
 fn encode_opened(file: &File<'_>) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(128);
     out.push(REPLY_OPENED);
@@ -471,6 +548,10 @@ fn run_worker(data: Vec<u8>, channel: Arc<Channel>) {
     let unpacker = HostUnpacker {
         channel: Arc::clone(&channel),
     };
+    let fonts = HostFonts {
+        channel: Arc::clone(&channel),
+        sets: Default::default(),
+    };
     let Some(mut file) = File::with_options(&data, &cancel, &unpacker) else {
         channel.worker_finish(WorkerEvent::Closed);
         return;
@@ -482,6 +563,20 @@ fn run_worker(data: Vec<u8>, channel: Arc<Channel>) {
     let mut next_event = WorkerEvent::Opened(opened_packet);
     loop {
         match channel.worker_send_and_wait(next_event) {
+            HostMessage::Pixels {
+                index,
+                width,
+                height,
+            } => {
+                file.budget = Budget::new(PAGE_WORK, &cancel);
+                next_event =
+                    WorkerEvent::CommandDone(tagged(file.paint(index, width, height, &fonts)));
+            }
+            HostMessage::Text { index } => {
+                file.budget = Budget::new(PAGE_WORK, &cancel);
+                let text = file.extract_text(index, &fonts).map(String::into_bytes);
+                next_event = WorkerEvent::CommandDone(tagged(text));
+            }
             HostMessage::PageSize { index } => {
                 let reply = if let Some((w, h)) = file.size(index) {
                     let mut out = Vec::with_capacity(17);
@@ -664,6 +759,15 @@ pub fn step(id: u64, input: &[u8]) -> LoomBridgeAnswer {
                 let output = input[27..].to_vec();
                 Some(HostMessage::UnpackReply { ok, budget, output })
             }
+            (Phase::WaitFonts, CMD_CONTINUE) => Some(HostMessage::Fonts(read_fonts(&input[1..])?)),
+            (Phase::Ready, CMD_PIXELS) if input.len() == 25 => Some(HostMessage::Pixels {
+                index: read_usize(input, 1)?,
+                width: read_usize(input, 9)?,
+                height: read_usize(input, 17)?,
+            }),
+            (Phase::Ready, CMD_TEXT) if input.len() == 9 => Some(HostMessage::Text {
+                index: read_usize(input, 1)?,
+            }),
             (Phase::Ready, CMD_PAGE_SIZE) if input.len() == 9 => Some(HostMessage::PageSize {
                 index: read_usize(input, 1)?,
             }),
@@ -702,6 +806,10 @@ pub fn step(id: u64, input: &[u8]) -> LoomBridgeAnswer {
             }
             WorkerEvent::Unpack(packet) => {
                 *phase = Phase::WaitUnpack;
+                Some(packet)
+            }
+            WorkerEvent::Fonts(packet) => {
+                *phase = Phase::WaitFonts;
                 Some(packet)
             }
             WorkerEvent::Opened(packet) => {

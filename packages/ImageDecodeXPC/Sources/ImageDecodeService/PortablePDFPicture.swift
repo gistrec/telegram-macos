@@ -56,7 +56,7 @@ extension PortableImageDecodeService {
         let deadline = ProcessInfo.processInfo.systemUptime + 5
         return try withoutActuallyEscaping(isCancelled) { isCancelled -> ImageDecodeReply? in
             let isStopped = { isCancelled() || ProcessInfo.processInfo.systemUptime > deadline }
-            guard !isStopped(), let document = PDFDocument(data, isCancelled: isStopped, fonts: PortableFonts.fonts),
+            guard !isStopped(), let document = PDFDocument(data, isCancelled: isStopped, fonts: PortableFonts.files),
                   ImageDecodeLimits.validFrame(options.frameIndex, count: document.pageCount),
                   let size = document.size(ofPage: options.frameIndex),
                   size.width > 0, size.height > 0, size.width <= 65536, size.height <= 65536 else { return nil }

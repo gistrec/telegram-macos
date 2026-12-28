@@ -1,4 +1,5 @@
 import Foundation
+import Svg
 import TelegramRust
 
 final class PDFFile {
@@ -10,8 +11,8 @@ final class PDFFile {
     }
 
     private static let mostKept = 1 << 16, mostNumbers = 1 << 16, maxInput = 64 << 20
-    private static let cmdContinue: UInt8 = 0, cmdPageSize: UInt8 = 1, cmdPage: UInt8 = 2, cmdLoad: UInt8 = 3, cmdPlain: UInt8 = 4
-    private static let replyFail: UInt8 = 0, replyCancel: UInt8 = 1, replyUnpack: UInt8 = 2, replyOpened: UInt8 = 3, replyPageSize: UInt8 = 4, replyPage: UInt8 = 5, replyObject: UInt8 = 6, replyBytes: UInt8 = 7
+    private static let cmdContinue: UInt8 = 0, cmdPageSize: UInt8 = 1, cmdPage: UInt8 = 2, cmdLoad: UInt8 = 3, cmdPlain: UInt8 = 4, cmdPixels: UInt8 = 5, cmdText: UInt8 = 6
+    private static let replyFail: UInt8 = 0, replyCancel: UInt8 = 1, replyUnpack: UInt8 = 2, replyOpened: UInt8 = 3, replyPageSize: UInt8 = 4, replyPage: UInt8 = 5, replyObject: UInt8 = 6, replyBytes: UInt8 = 7, replyFonts: UInt8 = 8
 
     let bytes: [UInt8]
     let pageCount: Int
@@ -73,6 +74,23 @@ final class PDFFile {
               var reader = PDFWire(reply, bytes), reader.byte() == Self.replyPageSize,
               let width = reader.f64(), let height = reader.f64() else { return nil }
         return CGSize(width: width, height: height)
+    }
+
+    func pixels(ofPage index: Int, width: Int, height: Int, fonts: (SvgFontStyle) -> [Data]) -> [UInt8]? {
+        var request = [Self.cmdPixels]
+        for value in [index, width, height] { Self.appendU64(UInt64(value), to: &request) }
+        return answer(request, fonts)
+    }
+
+    func text(ofPage index: Int, fonts: (SvgFontStyle) -> [Data]) -> String? {
+        var request = [Self.cmdText]
+        Self.appendU64(UInt64(index), to: &request)
+        return answer(request, fonts).map { String(decoding: $0, as: UTF8.self) }
+    }
+
+    private func answer(_ request: [UInt8], _ fonts: (SvgFontStyle) -> [Data]) -> [UInt8]? {
+        guard let reply = Self.exchange(handle, request, bytes: bytes, budget: budget, isCancelled: isCancelled, fonts: fonts), reply.first == Self.replyBytes else { return nil }
+        return Array(reply.dropFirst())
     }
 
     func page(at index: Int) -> Page? {
@@ -169,13 +187,21 @@ final class PDFFile {
         return object
     }
 
-    private static func exchange(_ handle: UInt64, _ initial: [UInt8], bytes: [UInt8], budget: PDFBudget, isCancelled: () -> Bool) -> [UInt8]? {
+    private static func exchange(_ handle: UInt64, _ initial: [UInt8], bytes: [UInt8], budget: PDFBudget, isCancelled: () -> Bool, fonts: (SvgFontStyle) -> [Data] = { _ in [] }) -> [UInt8]? {
         var packet = initial
         while true {
             guard let reply = telegram_pdf_step(handle, packet, packet.count).bytes, let tag = reply.first else { return nil }
             switch tag {
             case replyCancel:
                 packet = [cmdContinue, isCancelled() ? 1 : 0]
+            case replyFonts:
+                guard reply.count == 2, reply[1] < 12 else { return nil }
+                let family: SvgFontStyle.Family = reply[1] < 4 ? .sans : reply[1] < 8 ? .serif : .mono
+                packet = [cmdContinue]
+                for file in fonts(SvgFontStyle(family, isBold: reply[1] & 1 != 0, isItalic: reply[1] & 2 != 0)) {
+                    appendU64(UInt64(file.count), to: &packet)
+                    packet.append(contentsOf: file)
+                }
             case replyUnpack:
                 guard var reader = PDFWire(reply, bytes), reader.byte() == replyUnpack,
                       let limit = reader.u64(), reader.syncBudget(budget),

@@ -14,7 +14,7 @@ final class PortableDocumentPDF: DocumentPicture {
     private static let mostPixels = CGFloat(IsolatedMessage.maximumInlineBytes / 4 - 1 << 15)
     #if os(Windows)
     private let handle: OpaquePointer
-    private lazy var reader = PDFDocument(data, isCancelled: isCancelled, fonts: PortableFonts.fonts)
+    private lazy var reader = PDFDocument(data, isCancelled: isCancelled, fonts: PortableFonts.files)
     private let data: Data, isCancelled: () -> Bool
     #else
     private let reader: PDFDocument
@@ -39,7 +39,7 @@ final class PortableDocumentPDF: DocumentPicture {
         }
         (handle, self.data, self.isCancelled, totalPages, size) = (opened, data, isCancelled, pages, initialSize)
         #else
-        guard let reader = PDFDocument(data, isCancelled: isCancelled, fonts: PortableFonts.fonts), let initialSize = reader.size(ofPage: 0) else { return nil }
+        guard let reader = PDFDocument(data, isCancelled: isCancelled, fonts: PortableFonts.files), let initialSize = reader.size(ofPage: 0) else { return nil }
         (self.reader, totalPages, size) = (reader, reader.pageCount, initialSize)
         #endif
     }
