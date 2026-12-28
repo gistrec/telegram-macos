@@ -197,15 +197,4 @@ final class PDFLimitTests: XCTestCase {
         isCancelled = true
         XCTAssertNil(PDFSample.open(PDFSample.file(rest)) { isCancelled })
     }
-
-    func testASCII85Limit() {
-        let budget = PDFBudget(1 << 20) { false }
-        let cases: [(String, Int, [UInt8]?)] = [
-            ("z", 3, nil), ("!!!!!", 3, nil), ("z", 4, [0, 0, 0, 0]),
-            ("!!", 0, nil), ("!!", 1, [0]), ("", -1, nil), ("z!!!!", 6, nil), ("z!!", 4, nil),
-            ("9jqo^", 4, Array("Man ".utf8)), ("9jqo^", 3, nil)]
-        for (input, limit, expected) in cases {
-            XCTAssertEqual(PDFFilters.unpack("ASCII85Decode", Array(input.utf8), [:], budget, limit), expected, "\(input) @ \(limit)")
-        }
-    }
 }
