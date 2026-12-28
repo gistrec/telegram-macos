@@ -320,7 +320,7 @@ fn film_frame(key: u64) -> Option<(Color, Size, Order, usize)> {
         height: (key >> 16 & 0xFFFF) as usize,
     };
     size.bytes()?;
-    let order = if bit(34) { Order::Bgra } else { Order::Rgba };
+    let order = if bit(34) { Order::Rgba } else { Order::Bgra };
     let processors = thread::available_parallelism().map_or(1, usize::from) / 2;
     Some((color, size, order, processors))
 }
