@@ -358,7 +358,11 @@ fn film_frame(key: u64) -> Option<(Color, Size, Order, usize)> {
     }
     let bit = |place: u32| key >> place & 1 != 0;
     let color = Color {
-        matrix: if bit(32) { Matrix::Bt709 } else { Matrix::Bt601 },
+        matrix: if bit(32) {
+            Matrix::Bt709
+        } else {
+            Matrix::Bt601
+        },
         full_range: bit(33),
     };
     let size = Size {
