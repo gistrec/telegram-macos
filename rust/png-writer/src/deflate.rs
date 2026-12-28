@@ -8,6 +8,7 @@ const SEGMENT: usize = 65535;
 const POSITION_BITS: u32 = 27;
 const MISSING: u32 = u32::MAX - WINDOW as u32;
 const SIZE_SAMPLE: usize = 16 * SEGMENT;
+const MAXIMUM_POSITION: u32 = (1 << POSITION_BITS) - 8 * WINDOW as u32;
 
 #[derive(Default)]
 struct Block {
@@ -31,11 +32,16 @@ impl Block {
     }
 }
 
-fn blocks(bytes: &[u8], stride: usize, compressed: bool, mut send: impl FnMut(Block) -> Option<Block>) -> Option<()> {
-    let mut part = Block::new(bytes.len() + bytes.len() / stride, compressed);
+fn blocks(
+    total: usize,
+    compressed: bool,
+    source: impl FnOnce(&mut dyn FnMut(&[u8]) -> Option<()>) -> Option<()>,
+    mut send: impl FnMut(Block) -> Option<Block>,
+) -> Option<()> {
+    let mut part = Block::new(total, compressed);
     let mut history = Vec::new();
     let mut dropped = 0;
-    filter::rows(bytes, stride, compressed, |mut piece| {
+    source(&mut |mut piece| {
         while !piece.is_empty() {
             if part.input().len() == SEGMENT {
                 if compressed {
@@ -99,16 +105,46 @@ pub fn write(file: &mut Vec<u8>, bytes: &[u8], stride: usize, compressed: bool, 
         }
         file.truncate(start);
     }
-    let mut stream = Stream::default();
     let total = bytes.len() + bytes.len() / stride;
+    serial(file, total, compressed, MAXIMUM_POSITION, |write| filter::rows(bytes, stride, compressed, write));
+}
+
+pub fn zlib(bytes: &[u8]) -> Vec<u8> {
+    let mut file = vec![0x78, 1];
+    serial(&mut file, bytes.len(), true, MAXIMUM_POSITION, |write| write(bytes));
+    file
+}
+
+fn serial(
+    file: &mut Vec<u8>,
+    total: usize,
+    compressed: bool,
+    maximum_position: u32,
+    source: impl FnOnce(&mut dyn FnMut(&[u8]) -> Option<()>) -> Option<()>,
+) {
+    let mut stream = Stream::default();
+    let mut origin = 0;
     let mut heads = if compressed { vec![MISSING; WINDOW] } else { Vec::new() };
-    blocks(bytes, stride, compressed, |mut part| {
+    blocks(total, compressed, source, |mut part| {
         if compressed {
+            part.dropped -= origin;
+            if part.dropped > maximum_position {
+                move_origin(&mut heads, part.dropped);
+                origin += part.dropped;
+                part.dropped = 0;
+            }
             part.matches(&mut heads);
         }
         stream.write(file, &part, total);
         Some(part)
     });
+}
+
+fn move_origin(heads: &mut [u32], distance: u32) {
+    for head in heads {
+        let position = *head & ((1 << POSITION_BITS) - 1);
+        *head = if *head == MISSING || position < distance { MISSING } else { *head - distance };
+    }
 }
 
 fn parallel(file: &mut Vec<u8>, bytes: &[u8], stride: usize, workers: usize) -> Option<()> {
@@ -134,7 +170,9 @@ fn parallel(file: &mut Vec<u8>, bytes: &[u8], stride: usize, workers: usize) -> 
             .ok()?;
         let mut heads = vec![MISSING; WINDOW];
         let produce = |sender: SyncSender<Block>, mut dictionary: Option<&mut [u32]>| {
-            blocks(bytes, stride, true, |mut part| {
+            let total = bytes.len() + bytes.len() / stride;
+            let source = |write: &mut dyn FnMut(&[u8]) -> Option<()>| filter::rows(bytes, stride, true, write);
+            blocks(total, true, source, |mut part| {
                 if let Some(heads) = dictionary.as_deref_mut() {
                     part.matches(heads);
                 }
@@ -426,4 +464,33 @@ fn length_code(n: usize) -> (usize, u32, u32) {
 fn distance_code(offset: u16) -> u8 {
     let bits = offset.max(2).ilog2() - 1;
     (2 * bits + u32::from(offset >> bits)) as u8
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn long_input_keeps_its_matches_when_positions_start_again() {
+        let mut state = 1u32;
+        let words: Vec<[u8; 7]> = (0..5000)
+            .map(|_| {
+                std::array::from_fn(|_| {
+                    state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+                    (state >> 28) as u8
+                })
+            })
+            .collect();
+        let bytes: Vec<u8> = (0..200_000usize).flat_map(|i| words[i * i % 4999]).collect();
+        let write = |maximum_position| {
+            let mut file = Vec::new();
+            serial(&mut file, bytes.len(), true, maximum_position, |write| write(&bytes));
+            file
+        };
+        let file = write(MAXIMUM_POSITION);
+        assert!(file.len() < bytes.len() / 2);
+        for maximum_position in [0, 100_000, 300_000] {
+            assert!(write(maximum_position) == file, "another stream with {maximum_position}");
+        }
+    }
 }
