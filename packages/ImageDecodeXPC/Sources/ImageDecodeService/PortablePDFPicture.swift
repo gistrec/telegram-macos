@@ -70,7 +70,7 @@ extension PortableImageDecodeService {
             guard ImageDecodeLimits.validOutput(width: rasterWidth, height: rasterHeight), !isStopped() else { return nil }
             try workingSet.reserve(rasterWidth * rasterHeight * 16)
             guard let output = document.bgraPixels(ofPage: options.frameIndex, width: rasterWidth, height: rasterHeight), !isStopped() else { return nil }
-            return reply.withPixels(Data(output), width: rasterWidth, height: rasterHeight, opaque: true, preserveSourceColorSpace: options.preserveSourceColorSpace)
+            return reply.withPixels(output, width: rasterWidth, height: rasterHeight, opaque: true, preserveSourceColorSpace: options.preserveSourceColorSpace)
         }
     }
     #endif
