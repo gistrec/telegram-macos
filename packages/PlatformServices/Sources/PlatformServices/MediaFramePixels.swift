@@ -1,4 +1,5 @@
 import Foundation
+import TelegramRust
 
 struct MediaOrientation {
     let transform: AffineTransform
@@ -85,40 +86,10 @@ extension PlatformVideoFrame {
     var image: PlatformImage? { PlatformPixelBuffer(width: width, height: height, framePixels: pixels())?.image }
 
     public func pixels(blueFirst: Bool = false) -> [UInt8] {
-        let weights = MediaColorWeights(look)
-        let gain = MediaColorWeights.fixed(1 / weights.luma), base = weights.base
-        let red = MediaColorWeights.fixed(2 * (1 - weights.red) / weights.chroma), blue = MediaColorWeights.fixed(2 * (1 - weights.blue) / weights.chroma)
-        let greenRed = MediaColorWeights.fixed(2 * (1 - weights.red) * weights.red / weights.green / weights.chroma)
-        let greenBlue = MediaColorWeights.fixed(2 * (1 - weights.blue) * weights.blue / weights.green / weights.chroma)
-        let limits = (0 ..< 1024).map { UInt8(min(255, max(0, $0 - Self.limitsZero))) }
-        let row = (width + 1) / 2, u = width * height, v = u + row * ((height + 1) / 2)
-        var bytes = [UInt8](repeating: 255, count: width * height * 4)
-        for y in 0 ..< height {
-            Self.paint(planes, luma: y * width, blue: u + y / 2 * row, red: v + y / 2 * row, width: width, to: &bytes, limits,
-                       light: (base, gain), tints: (red, greenRed, greenBlue, blue), places: blueFirst ? (2, 0) : (0, 2))
-        }
+        let layout = UInt64(width) | UInt64(height) << 16 | (look.matrix == .bt709 ? 1 << 32 : 0) | (look.isFullRange ? 1 << 33 : 0) | (blueFirst ? 1 << 34 : 0)
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        precondition(telegram_media_mix_pixels(layout, planes, planes.count, &bytes, bytes.count) == TELEGRAM_RUST_DONE)
         return bytes
-    }
-
-    private static let limitsZero = 320
-
-    private static func paint(_ planes: [UInt8], luma: Int, blue: Int, red: Int, width: Int, to bytes: inout [UInt8], _ limits: [UInt8],
-                              light: (base: Int, gain: Int), tints: (red: Int, greenRed: Int, greenBlue: Int, blue: Int), places: (red: Int, blue: Int)) {
-        let half = 32768 + limitsZero << 16
-        precondition(limits.count == 1024 && luma >= 0 && blue >= luma + width && red >= blue && red + (width + 1) / 2 <= planes.count && luma + width <= bytes.count / 4)
-        for pair in 0 ..< (width + 1) / 2 {
-            let cb = Int(planes[blue &+ pair]) &- 128, cr = Int(planes[red &+ pair]) &- 128
-            let r = half &+ cr &* tints.red, g = half &- cr &* tints.greenRed &- cb &* tints.greenBlue, b = half &+ cb &* tints.blue
-            @inline(__always)
-            func put(_ x: Int) {
-                let value = (Int(planes[x]) &- light.base) &* light.gain, place = x &* 4
-                bytes[place &+ places.red] = limits[(value &+ r) >> 16 & 1023]
-                bytes[place &+ 1] = limits[(value &+ g) >> 16 & 1023]
-                bytes[place &+ places.blue] = limits[(value &+ b) >> 16 & 1023]
-            }
-            put(luma &+ pair &* 2)
-            put(luma &+ min(pair &* 2 &+ 1, width &- 1))
-        }
     }
 
     public init?(_ image: PlatformImage, look: Look = Look()) {
