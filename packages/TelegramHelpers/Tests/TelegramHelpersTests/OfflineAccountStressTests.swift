@@ -43,16 +43,13 @@ final class OfflineAccountStressTests: XCTestCase {
         }
     }
 
-    func testTopicsLeaveMediaRowsEligibleForFullBubbles() throws {
+    func testEveryMessageOfTheGroupHasATopic() throws {
         let chat = try history("""
         {"kind":"photos","author":0,"reactions":3},
         {"kind":"albums","author":1,"album":1,"video":true,"hard":true,"reactions":20},
         {"kind":"text","author":2,"reactions":3}
         """)
-        for n in 1 ... 2 {
-            XCTAssertNil(chat.message(chat.peers[0], number: n, tick: 0).threadId)
-        }
-        XCTAssertEqual(chat.message(chat.peers[0], number: 3, tick: 0).threadId, 3)
+        XCTAssertEqual((1 ... 3).map { chat.message(chat.peers[0], number: $0, tick: 0).threadId }, [1, 2, 3])
         XCTAssertNil(chat.message(chat.peers[1], number: 3, tick: 0).threadId)
     }
 
