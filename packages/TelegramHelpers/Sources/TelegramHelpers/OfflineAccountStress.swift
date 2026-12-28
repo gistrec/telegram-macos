@@ -390,9 +390,10 @@ extension OfflineAccountSeed {
             let forward = number % 17 == 0 ? StoreMessageForwardInfo(authorId: author, sourceId: nil, sourceMessageId: nil, date: date - 30, authorSignature: nil, psaType: nil, flags: []) : nil
             let upload = !broadcast && Self.transfers.contains(row.kind) && (row.album.map { $0.isMultiple(of: 2) } ?? number.isMultiple(of: 2))
             let phase = phase(number, tick: tick)
+            let topic = !broadcast && ["text", "emoji", "quote", "stream", "edits"].contains(row.kind)
             let flags: StoreMessageFlags = upload ? (row.hard == true || phase < 68 ? [.Sending] : phase < 72 ? [.Failed] : []) : [.Incoming]
             return StoreMessage(id: id, customStableId: nil, globallyUniqueId: nil, groupingKey: row.album.map { $0 + Int64((number - 1) / plan.rows.count * 10000) },
-                threadId: broadcast ? nil : Int64(1 + row.author % plan.content.topics.count), timestamp: date, flags: flags, tags: row.pinned == true ? tags.union(.pinned) : tags, globalTags: [], localTags: [],
+                threadId: topic ? Int64(1 + row.author % plan.content.topics.count) : nil, timestamp: date, flags: flags, tags: row.pinned == true ? tags.union(.pinned) : tags, globalTags: [], localTags: [],
                 forwardInfo: forward, authorId: broadcast ? peer : upload ? selfId : author, text: text, attributes: attrs, media: content.map { [$0] } ?? [])
         }
 
