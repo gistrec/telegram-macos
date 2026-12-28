@@ -46,18 +46,10 @@ struct Fonts {
 }
 
 impl Fonts {
-    fn add(&self, style: usize, mut input: &[u8]) -> Option<()> {
-        let mut files = Vec::new();
-        while !input.is_empty() {
-            let count = read_usize(input, 0)?;
-            let (file, rest) = input[8..].split_at_checked(count)?;
-            let known = self.styles.iter().filter_map(OnceLock::get).flatten();
-            let known = known.chain(&files).find(|known| ***known == *file).cloned();
-            files.push(known.unwrap_or_else(|| Arc::from(file)));
-            input = rest;
-        }
-        _ = self.styles.get(style)?.set(files);
-        Some(())
+    fn kept(&self, file: &[u8]) -> Arc<[u8]> {
+        let mut known = self.styles.iter().filter_map(OnceLock::get).flatten();
+        let known = known.find(|known| ***known == *file).cloned();
+        known.unwrap_or_else(|| Arc::from(file))
     }
 
     fn letters(&self, lead: Lead) -> Option<Letters> {
@@ -258,7 +250,8 @@ impl FontSource for Host {
         if files.get().is_none() {
             self.channel.worker_send_and_wait(WorkerEvent::Fonts(style));
         }
-        files.get().into_iter().flatten().map(|file| &**file).collect()
+        let files = files.get().into_iter().flatten();
+        files.map(|file| &**file).collect()
     }
 
     fn decode(&self, encoding: u32, bytes: &[u8]) -> Option<String> {
@@ -359,6 +352,7 @@ struct Session {
     channel: Arc<Channel>,
     fonts: Arc<Fonts>,
     phase: Mutex<Phase>,
+    files: Mutex<Vec<Arc<[u8]>>>,
     sizes: OnceLock<Vec<(f64, f64)>>,
     pixels: Mutex<Vec<u8>>,
 }
@@ -393,6 +387,7 @@ pub fn open(fonts: u64, input: &[u8]) -> LoomBridgeAnswer {
                 channel,
                 fonts,
                 phase: Mutex::new(Phase::Initial),
+                files: Mutex::default(),
                 sizes: OnceLock::new(),
                 pixels: Mutex::default(),
             })
@@ -416,7 +411,13 @@ pub fn step(id: u64, input: &[u8]) -> LoomBridgeAnswer {
                 Some(HostMessage::UnpackReply(output))
             }
             (Phase::WaitFonts(style), CMD_CONTINUE) => {
-                session.fonts.add(style, rest)?;
+                let mut files = session.files.lock().ok()?;
+                if !rest.is_empty() {
+                    files.push(session.fonts.kept(rest));
+                    let next = u8::try_from(files.len()).ok()?;
+                    return Some(vec![REPLY_FONTS, style as u8, next]);
+                }
+                _ = session.fonts.styles[style].set(std::mem::take(&mut *files));
                 Some(HostMessage::Kept)
             }
             (Phase::WaitLetters(lead), CMD_CONTINUE) => {
@@ -438,7 +439,7 @@ pub fn step(id: u64, input: &[u8]) -> LoomBridgeAnswer {
             WorkerEvent::CheckCancel => (Phase::WaitCancel, vec![REPLY_CHECK_CANCEL]),
             WorkerEvent::Unpack(packet) => (Phase::WaitUnpack, packet),
             WorkerEvent::Fonts(style) => {
-                (Phase::WaitFonts(style), vec![REPLY_FONTS, style as u8])
+                (Phase::WaitFonts(style), vec![REPLY_FONTS, style as u8, 0])
             }
             WorkerEvent::Letters((encoding, lead)) => {
                 let mut packet = tagged(REPLY_LETTERS, &encoding.to_le_bytes());
@@ -536,7 +537,7 @@ mod tests {
             until_done(&channel, Some(page())),
             WorkerEvent::Fonts(9)
         ));
-        fonts.add(9, &[]).expect("no fonts");
+        fonts.styles[9].set(Vec::new()).expect("no fonts");
         let drawn = until_done(&channel, Some(HostMessage::Kept));
         let red = [255, 0, 0, 255].repeat(8);
         assert!(matches!(drawn, WorkerEvent::Drawn(Some(pixels)) if pixels == red));
@@ -567,19 +568,12 @@ mod tests {
     }
 
     #[test]
-    fn font_files_are_kept_once_and_cut_lists_are_refused() {
+    fn a_font_file_of_two_styles_is_kept_once() {
         let fonts = Fonts::default();
-        let list = [&[3, 0, 0, 0, 0, 0, 0, 0][..], b"abc"].concat();
-        fonts.add(0, &list).expect("list");
-        fonts
-            .add(1, &[&list[..], &list[..]].concat())
-            .expect("lists");
-        let first = &fonts.styles[0].get().expect("first")[0];
-        let second = fonts.styles[1].get().expect("second");
-        assert!(second.len() == 2 && second.iter().all(|file| Arc::ptr_eq(first, file)));
-        assert!(fonts.add(2, &list[..10]).is_none());
-        assert!(fonts.add(2, &list[..5]).is_none());
-        assert!(fonts.add(STYLES, &list).is_none());
+        let first = fonts.kept(b"abc");
+        fonts.styles[0].set(vec![Arc::clone(&first)]).expect("style");
+        assert!(Arc::ptr_eq(&first, &fonts.kept(b"abc")));
+        assert_eq!(*fonts.kept(b"abd"), *b"abd");
     }
 
     #[test]

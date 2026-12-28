@@ -65,7 +65,7 @@ final class PortableDocumentPDF: DocumentPicture {
     private func pageSize(of page: Int) -> CGSize? { reader.size(ofPage: page) }
     private func text(ofPage page: Int) -> String { reader.text(ofPage: page) ?? "" }
     private func renderBGRA(width: Int, height: Int) -> Data? {
-        reader.bgraPixels(ofPage: selectedPage, width: width, height: height).map { Data($0) }
+        reader.bgraPixels(ofPage: selectedPage, width: width, height: height)
     }
     #endif
 

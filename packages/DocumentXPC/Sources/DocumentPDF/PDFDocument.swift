@@ -10,9 +10,9 @@ public final class PDFFonts {
 
     deinit { _ = loom_bridge_free(id) }
 
-    fileprivate func list(_ style: UInt8) -> [UInt8] {
+    fileprivate func file(_ index: UInt8, _ style: UInt8) -> Data {
         let family: SvgFontStyle.Family = style < 4 ? .sans : style < 8 ? .serif : .mono
-        return files(SvgFontStyle(family, isBold: style & 1 != 0, isItalic: style & 2 != 0)).reduce(into: []) { $0 += PDFDocument.number($1.count) + $1 }
+        return files(SvgFontStyle(family, isBold: style & 1 != 0, isItalic: style & 2 != 0)).lazy.filter { !$0.isEmpty }.dropFirst(Int(index)).first ?? Data()
     }
 }
 
@@ -26,7 +26,7 @@ public final class PDFDocument {
     public private(set) var pageCount = 0
 
     public init?(_ data: Data, isCancelled: @escaping () -> Bool = { false }, fonts: PDFFonts) {
-        guard let id = telegram_pdf_open(fonts.id, [UInt8](data), data.count).object else { return nil }
+        guard let id = data.withUnsafeBytes({ raw in raw.bindMemory(to: UInt8.self).baseAddress.flatMap { telegram_pdf_open(fonts.id, $0, raw.count).object } }) else { return nil }
         (self.id, self.fonts, self.isCancelled) = (id, fonts, isCancelled)
         guard let count = answer([Command.next], Reply.opened) else { return nil }
         pageCount = Self.integer(count)
@@ -41,11 +41,12 @@ public final class PDFDocument {
         return CGSize(width: side(sides[..<8]), height: side(sides[8...]))
     }
 
-    public func bgraPixels(ofPage index: Int, width: Int, height: Int) -> [UInt8]? {
+    public func bgraPixels(ofPage index: Int, width: Int, height: Int) -> Data? {
         guard index >= 0, width > 0, height > 0, width <= Self.mostPixels / height,
               answer([Command.pixels] + Self.number(index) + Self.number(width) + Self.number(height), Reply.drawn) != nil else { return nil }
-        var pixels = [UInt8](repeating: 0, count: width * height * 4)
-        return telegram_pdf_pixels(id, [], 0, &pixels, pixels.count) == TELEGRAM_RUST_DONE ? pixels : nil
+        var pixels = Data(count: width * height * 4)
+        let state = pixels.withUnsafeMutableBytes { raw in raw.bindMemory(to: UInt8.self).baseAddress.map { telegram_pdf_pixels(id, [], 0, $0, raw.count) } }
+        return state == TELEGRAM_RUST_DONE ? pixels : nil
     }
 
     public func text(ofPage index: Int) -> String? {
@@ -59,7 +60,7 @@ public final class PDFDocument {
             switch kind {
             case Reply.isCancelled: command = [Command.next, isCancelled() ? 1 : 0]
             case Reply.unpack: command = Self.inflate(reply).map { [Command.next, 1] + $0 } ?? [Command.next, 0]
-            case Reply.fonts: command = [Command.next] + fonts.list(reply[1])
+            case Reply.fonts: command = [Command.next] + fonts.file(reply[2], reply[1])
             case Reply.letters: command = [Command.next] + Self.letters(reply)
             default: return kind == wanted ? reply.dropFirst() : nil
             }
@@ -82,7 +83,7 @@ public final class PDFDocument {
         return BoundedInflate.decompress(request, in: start ..< end, format: .raw, maximumOutputSize: limit, allowsTrailingBytes: true, keepsPartialOutput: true)
     }
 
-    fileprivate static func number(_ value: Int) -> [UInt8] { (0 ..< 8).map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) } }
+    private static func number(_ value: Int) -> [UInt8] { (0 ..< 8).map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) } }
 
     private static func integer(_ bytes: ArraySlice<UInt8>) -> Int { bytes.reversed().reduce(0) { $0 << 8 | Int($1) } }
 }
