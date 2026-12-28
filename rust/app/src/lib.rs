@@ -173,7 +173,7 @@ loom_bridge::border! {
     answer telegram_document_records_cards = document_records::contact_cards;
     answer telegram_document_records_crop = document_records::crop_subject;
     answer telegram_markdown_article = markdown_article::article;
-    answer telegram_pdf_names_tables = pdf::names_tables;
+    answer telegram_pdf_fonts = pdf::fonts;
     answer telegram_pdf_open = pdf::open;
     answer telegram_pdf_step = pdf::step;
     answer telegram_html_preview_plain_text = html_preview::plain_text;
@@ -244,6 +244,8 @@ loom_bridge::border! {
     fill telegram_plain_picture_needed = plain_pictures::needed;
     fill telegram_plain_picture_decode = plain_pictures::decode;
     fill telegram_images_icns_representation = images::icns_representation;
+    fill telegram_pdf_size = pdf::size;
+    fill telegram_pdf_pixels = pdf::pixels;
     fill telegram_images_pdf_image_header = images::pdf_image_header;
     fill telegram_images_pdf_hides_filter = images::pdf_hides_filter;
     fill telegram_images_heif_has_header = images::heif_has_header;
