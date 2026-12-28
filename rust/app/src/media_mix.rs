@@ -319,7 +319,7 @@ fn film_pixels(key: u64, input: &[u8], output: &mut [u8]) -> bool {
         width: (key & 0xFFFF) as usize,
         height: (key >> 16 & 0xFFFF) as usize,
     };
-    let order = if bit(34) { Order::Bgra } else { Order::Rgba };
+    let order = if bit(34) { Order::Rgba } else { Order::Bgra };
     let processors = thread::available_parallelism().map_or(1, usize::from) / 2;
     color
         .pixels(input, size, order, processors, output)
