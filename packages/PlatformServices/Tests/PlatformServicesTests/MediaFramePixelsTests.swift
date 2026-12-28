@@ -39,6 +39,19 @@ final class MediaFramePixelsTests: XCTestCase {
         }
     }
 
+    func testBlueFirstSwapsRedAndBlueBothWays() throws {
+        var random = RandomBytes()
+        func swapped(_ bytes: [UInt8]) -> [UInt8] { bytes.indices.map { bytes[$0 % 4 == 0 ? $0 + 2 : $0 % 4 == 2 ? $0 - 2 : $0] } }
+        for look in looks {
+            for (width, height) in sizes {
+                let bytes = (0 ..< width * height * 4).map { _ in random.next() }
+                let frame = try XCTUnwrap(PlatformVideoFrame(width: width, height: height, look: look, pixels: bytes))
+                XCTAssertEqual(PlatformVideoFrame(width: width, height: height, look: look, pixels: swapped(bytes), blueFirst: true), frame)
+                XCTAssertEqual(frame.pixels(blueFirst: true), swapped(frame.pixels()), "\(width) x \(height), \(look)")
+            }
+        }
+    }
+
     func testTurnedFramesMoveEveryPixel() throws {
         var random = RandomBytes()
         let turns: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [(-1, 0, 0, -1), (-1, 0, 0, 1), (1, 0, 0, -1), (0, 1, 1, 0), (0, 1, -1, 0), (0, -1, 1, 0), (0, -1, -1, 0)]

@@ -77,44 +77,48 @@ impl Color {
             return None;
         }
         let w = self.weights();
-        let [r, g, b] = [w.red, w.green, w.blue].map(fixed);
-        let [yr, yg, yb] = [w.red, w.green, w.blue].map(|c| fixed(c * w.luma));
-        let scale_u = fixed(w.chroma / 2.0 / (1.0 - w.blue));
-        let scale_v = fixed(w.chroma / 2.0 / (1.0 - w.red));
+        let mut shares = [w.red, w.green, w.blue].map(fixed);
+        let mut lights = [w.red, w.green, w.blue].map(|c| fixed(c * w.luma));
+        let mut scales = [w.red, w.blue].map(|c| fixed(w.chroma / 2.0 / (1.0 - c)));
 
         let (y, uv) = output.split_at_mut(area);
         let (u, v) = uv.split_at_mut(uv.len() / 2);
+        let (front, back) = match order {
+            Order::Rgba => (v, u),
+            Order::Bgra => {
+                shares.reverse();
+                lights.reverse();
+                scales.reverse();
+                (u, v)
+            }
+        };
         let line = width.div_ceil(2);
         let band = rows(size, processors);
         let chroma = band / 2 * line;
-        let planes = y.chunks_mut(width * band).zip(u.chunks_mut(chroma)).zip(v.chunks_mut(chroma));
+        let planes = y.chunks_mut(width * band).zip(front.chunks_mut(chroma)).zip(back.chunks_mut(chroma));
         let input = pixels.as_chunks::<4>().0.chunks(width * band);
-        let convert = |red: usize, blue: usize| {
-            render(planes.zip(input), |(((y, u), v), src)| {
-                for (p, value) in src.iter().zip(y) {
-                    let light = i32::from(p[red]) * yr + i32::from(p[1]) * yg + i32::from(p[blue]) * yb;
-                    *value = (((light + 32768) >> 16) + w.base).min(255) as u8;
-                }
-                for ((pair, us), vs) in src.chunks(2 * width).zip(u.chunks_mut(line)).zip(v.chunks_mut(line)) {
-                    let top = &pair[..width];
-                    let bottom = &pair[pair.len() - width..];
-                    for (((a, bottom), u), v) in top.chunks(2).zip(bottom.chunks(2)).zip(us).zip(vs) {
-                        let j = a.len() - 1;
-                        let sum = |i: usize| {
-                            i32::from(a[0][i]) + i32::from(a[j][i]) + i32::from(bottom[0][i]) + i32::from(bottom[j][i])
-                        };
-                        let (x, z) = (sum(red), sum(blue));
-                        let gray = x * r + sum(1) * g + z * b;
-                        *u = component(z, gray, scale_u);
-                        *v = component(x, gray, scale_v);
-                    }
-                }
-            });
+        let weigh = |[a, b, c]: [i32; 3], by: [i32; 3]| a * by[0] + b * by[1] + c * by[2];
+        let mix = |[a, b, c, d]: [&[u8; 4]; 4]| {
+            let sums = [0, 1, 2].map(|i| i32::from(a[i]) + i32::from(b[i]) + i32::from(c[i]) + i32::from(d[i]));
+            let gray = weigh(sums, shares);
+            (component(sums[0], gray, scales[0]), component(sums[2], gray, scales[1]))
         };
-        match order {
-            Order::Rgba => convert(0, 2),
-            Order::Bgra => convert(2, 0),
-        }
+        render(planes.zip(input), |(((y, front), back), src)| {
+            let lines = src.chunks(2 * width).zip(y.chunks_mut(2 * width));
+            for (((pair, light), front), back) in lines.zip(front.chunks_mut(line)).zip(back.chunks_mut(line)) {
+                for (&[a, b, c, _], value) in pair.iter().zip(light) {
+                    *value = (((weigh([a, b, c].map(i32::from), lights) + 32768) >> 16) + w.base).min(255) as u8;
+                }
+                let (top, side) = pair[..width].as_chunks::<2>();
+                let (bottom, corner) = pair[pair.len() - width..].as_chunks::<2>();
+                for (((t, b), f), l) in top.iter().zip(bottom).zip(front.iter_mut()).zip(back.iter_mut()) {
+                    (*f, *l) = mix([&t[0], &t[1], &b[0], &b[1]]);
+                }
+                if let ([t], [b], [.., f], [.., l]) = (side, corner, front, back) {
+                    (*f, *l) = mix([t, t, b, b]);
+                }
+            }
+        });
         Some(())
     }
 
