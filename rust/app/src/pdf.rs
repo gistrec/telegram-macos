@@ -571,7 +571,9 @@ mod tests {
     fn a_font_file_of_two_styles_is_kept_once() {
         let fonts = Fonts::default();
         let first = fonts.kept(b"abc");
-        fonts.styles[0].set(vec![Arc::clone(&first)]).expect("style");
+        fonts.styles[0]
+            .set(vec![Arc::clone(&first)])
+            .expect("style");
         assert!(Arc::ptr_eq(&first, &fonts.kept(b"abc")));
         assert_eq!(*fonts.kept(b"abd"), *b"abd");
     }
