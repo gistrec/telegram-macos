@@ -320,7 +320,7 @@ fn film_frame(key: u64) -> Option<(Color, Size, Order)> {
         height: (key >> 16 & 0xFFFF) as usize,
     };
     size.bytes()?;
-    let order = if bit(34) { Order::Bgra } else { Order::Rgba };
+    let order = if bit(34) { Order::Rgba } else { Order::Bgra };
     Some((color, size, order))
 }
 
