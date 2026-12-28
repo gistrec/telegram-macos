@@ -1089,6 +1089,7 @@ dependencies = [
  "telegram-particles",
  "telegram-passcode-strength",
  "telegram-pdf",
+ "telegram-pdf-writer",
  "telegram-photo-editing",
  "telegram-picture-compression",
  "telegram-picture-filters",

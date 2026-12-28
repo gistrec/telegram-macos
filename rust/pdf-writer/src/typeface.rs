@@ -1,4 +1,5 @@
-use crate::subset;
+use crate::file::unicode_map;
+use crate::{FontFile, Host, subset};
 use open_type::{Face, Font, is_default_ignorable};
 use path_raster::uint;
 use std::collections::HashMap;
@@ -24,21 +25,21 @@ pub struct Typeface<'a> {
     pub italic_angle: f64,
     pub is_slanted: bool,
     pub codes: Vec<Code>,
-    face: Face<'a>,
+    file: usize,
     glyph_count: usize,
     texts: String,
     numbers: HashMap<(u16, String), u16>,
 }
 
 impl<'a> Typeface<'a> {
-    pub fn new(face: Face<'a>, is_slanted: bool) -> Option<Self> {
+    pub fn new(face: &Face<'a>, file: usize, is_slanted: bool) -> Option<Self> {
         if !face.has(b"glyf") || !face.has(b"loca") {
             return None;
         }
         let (head, hhea) = (face.table(b"head")?, face.table(b"hhea")?);
         let glyph_count = uint(face.table(b"maxp")?, 4, 2).filter(|&count| count > 0)?;
         let units = uint(head, 18, 2).filter(|units| (16..=16_384).contains(units))? as f64;
-        let font = Font::new(&face)?;
+        let font = Font::new(face)?;
         let metrics = face.table(b"OS/2");
         let permission = metrics.and_then(|table| uint(table, 8, 2)).unwrap_or(0);
         if permission & 0xF == 2 || permission & 0x300 != 0 {
@@ -70,7 +71,7 @@ impl<'a> Typeface<'a> {
             italic_angle,
             is_slanted: italic_angle != 0.0 || is_slanted,
             codes: vec![Code { glyph: 0, text: 0..0 }],
-            face,
+            file,
             glyph_count,
             texts: String::new(),
             numbers: HashMap::new(),
@@ -130,7 +131,44 @@ impl<'a> Typeface<'a> {
         &self.texts[code.text.clone()]
     }
 
-    pub fn program(&self) -> Option<Vec<u8>> {
-        subset::program(&self.face, self.glyph_count, self.codes.iter().map(|code| code.glyph))
+    pub fn embedded(self) -> EmbeddedFont {
+        EmbeddedFont {
+            unicode_map: unicode_map(&self),
+            name: self.name,
+            ascent: self.ascent,
+            descent: self.descent,
+            cap_height: self.cap_height,
+            bounds: self.bounds,
+            italic_angle: self.italic_angle,
+            widths: self.codes.iter().map(|code| self.font.advance(code.glyph)).collect(),
+            codes: self.codes,
+            file: self.file,
+            glyph_count: self.glyph_count,
+        }
+    }
+}
+
+pub struct EmbeddedFont {
+    pub name: String,
+    pub ascent: f64,
+    pub descent: f64,
+    pub cap_height: f64,
+    pub bounds: [f64; 4],
+    pub italic_angle: f64,
+    pub widths: Vec<f64>,
+    pub codes: Vec<Code>,
+    pub unicode_map: Vec<u8>,
+    file: usize,
+    glyph_count: usize,
+}
+
+impl EmbeddedFont {
+    pub fn program<'a>(&self, host: &mut impl Host<'a>) -> Option<Vec<u8>> {
+        let FontFile { bytes, face, .. } = host.open(self.file)?;
+        let face = Face::faces(bytes).into_iter().nth(face)?;
+        let used = self.codes.iter().map(|code| code.glyph);
+        subset::program(&face, self.glyph_count, used, |start, count| {
+            face.bytes(b"glyf", start, count).or_else(|| host.outline(self.file, start, count))
+        })
     }
 }

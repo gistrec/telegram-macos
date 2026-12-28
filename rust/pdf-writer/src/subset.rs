@@ -7,14 +7,19 @@ const MAXIMUM_DEPTH: usize = 8;
 const MAXIMUM_COMPONENTS: usize = 256;
 const TABLES: [&[u8; 4]; 9] = [b"cvt ", b"fpgm", b"glyf", b"head", b"hhea", b"hmtx", b"loca", b"maxp", b"prep"];
 
-pub fn program(face: &Face, glyph_count: usize, used: impl Iterator<Item = u16>) -> Option<Vec<u8>> {
+pub fn program<'a>(
+    face: &Face,
+    glyph_count: usize,
+    used: impl Iterator<Item = u16>,
+    outline: impl FnMut(usize, usize) -> Option<&'a [u8]>,
+) -> Option<Vec<u8>> {
     let head = face.table(b"head").filter(|head| head.len() >= 54)?;
     let locations = face.table(b"loca")?;
     for tag in [b"hhea", b"hmtx", b"maxp"] {
         face.table(tag)?;
     }
     let is_short = uint(head, 50, 2)? == 0;
-    let outlines = outlines(face, locations, is_short, glyph_count, used)?;
+    let outlines = outlines(locations, is_short, glyph_count, used, outline)?;
     let glyph_bytes = outlines.iter().map(|(_, outline)| outline.len().next_multiple_of(4)).sum::<usize>();
 
     let length = |tag: &[u8; 4]| match tag {
@@ -63,11 +68,11 @@ pub fn program(face: &Face, glyph_count: usize, used: impl Iterator<Item = u16>)
 }
 
 fn outlines<'a>(
-    face: &Face<'a>,
     locations: &[u8],
     is_short: bool,
     glyph_count: usize,
     used: impl Iterator<Item = u16>,
+    mut outline: impl FnMut(usize, usize) -> Option<&'a [u8]>,
 ) -> Option<Vec<(usize, &'a [u8])>> {
     let location = |glyph: usize| match is_short {
         true => uint(locations, glyph * 2, 2).map(|place| place * 2),
@@ -75,7 +80,7 @@ fn outlines<'a>(
     };
     let mut pending: Vec<(usize, usize)> = used.map(|glyph| (usize::from(glyph), 0)).collect();
     let mut seen = vec![false; glyph_count];
-    let (mut outlines, mut total) = (Vec::new(), 0);
+    let (mut outlines, mut total, mut is_whole) = (Vec::new(), 0, true);
     while let Some((glyph, depth)) = pending.pop() {
         if glyph >= glyph_count || depth > MAXIMUM_DEPTH || seen[glyph] {
             continue;
@@ -90,12 +95,15 @@ fn outlines<'a>(
         if count > MAXIMUM_GLYPH_BYTES || total > MAXIMUM_OUTLINE_BYTES {
             return None;
         }
-        let outline = face.bytes(b"glyf", start, count)?;
+        let Some(outline) = outline(start, count) else {
+            is_whole = false;
+            continue;
+        };
         outlines.push((glyph, outline));
         add_components(outline, depth + 1, &mut pending);
     }
     outlines.sort_unstable_by_key(|outline| outline.0);
-    Some(outlines)
+    is_whole.then_some(outlines)
 }
 
 fn add_components(outline: &[u8], depth: usize, pending: &mut Vec<(usize, usize)>) {
@@ -173,11 +181,10 @@ mod tests {
         let bytes = font(outlines);
         let faces = Face::faces(&bytes);
         let used = used.iter().copied();
-        assert_eq!(
-            super::outlines(&faces[0], faces[0].table(b"loca")?, false, outlines.len(), used.clone()).is_some(),
-            program(&faces[0], outlines.len(), used.clone()).is_some()
-        );
-        super::outlines(&faces[0], faces[0].table(b"loca")?, false, outlines.len(), used).map(|found| found.len())
+        let outline = |start, count| faces[0].bytes(b"glyf", start, count);
+        let found = super::outlines(faces[0].table(b"loca")?, false, outlines.len(), used.clone(), outline);
+        assert_eq!(found.is_some(), program(&faces[0], outlines.len(), used, outline).is_some());
+        found.map(|found| found.len())
     }
 
     fn composite(parts: &[u16]) -> Vec<u8> {
