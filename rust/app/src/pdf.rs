@@ -503,7 +503,7 @@ pub fn pixels(id: u64, input: &[u8], output: &mut [u8]) -> bool {
         let part = pixels.get(start..end)?;
         let (output, _) = output.as_chunks_mut::<4>();
         for (output, &[red, green, blue, alpha]) in output.iter_mut().zip(part.as_chunks::<4>().0) {
-            *output = [blue, green, red, alpha];
+            *output = [red, green, blue, alpha];
         }
         if end == pixels.len() {
             *pixels = Vec::new();
