@@ -56,6 +56,35 @@ extension ChatHistoryMediaModeTests {
         }
     }
 
+    func testBenchRowsOfAChatWithoutTopics() throws {
+        let chat = try resizeConversation(id: 81, title: "Plain group")
+        let photo = localTestPhoto(82)
+        func seconds(_ body: () throws -> Void) rethrows -> Double {
+            var from = timespec(), to = timespec()
+            clock_gettime(CLOCK_THREAD_CPUTIME_ID, &from)
+            try body()
+            clock_gettime(CLOCK_THREAD_CPUTIME_ID, &to)
+            return Double(to.tv_sec - from.tv_sec) + Double(to.tv_nsec - from.tv_nsec) / 1e9
+        }
+        for (label, type, header, media) in [("text-named", .bubble, .normal, nil), ("text-joined", .bubble, .short, nil), ("photo-named", .bubble, .normal, photo),
+                                             ("text-list", .list, .normal, nil), ("photo-list", .list, .normal, photo)] as [(String, ChatItemRenderType, ChatItemType.Header, Media?)] {
+            var times: [Double] = []
+            for round in 0 ..< 41 {
+                try times.append(seconds {
+                    for id in 1 ... Int32(200) {
+                        let message = chat.message(id, incoming: true, text: media == nil ? "Message \(id) of round \(round)" : "", media: media.map { [$0] } ?? [])
+                        let entry = ChatHistoryEntry.MessageEntry(message, message.index, false, type, .Full(rank: nil, rankType: .none, header: header), nil, .init())
+                        let row = ChatLoomHistoryItems.item(CGSize(width: 460, height: 0), entry: entry, interaction: chat.interaction, presentation: theme, channelCommentButton: nil, surface: .history(assistant: false))
+                        _ = row.makeSize(460, oldWidth: 0)
+                        if let text = row as? ChatCompactTextItem { XCTAssertNotNil(text.textRowLayout(width: 460, textOffset: 0)) } else { XCTAssertTrue(row is ChatCompactMediaItem) }
+                    }
+                })
+            }
+            times.sort()
+            print("BENCH \(label) us per row: min \(times[0] / 200 * 1e6) median \(times[20] / 200 * 1e6) p90 \(times[36] / 200 * 1e6)")
+        }
+    }
+
     func testRowsOfAForumShownAsOneChatNameTheirTopicAndOpenIt() throws {
         let context = try sharedCardAccount()
         let forum = makeChatTestChannel(id: PeerId(namespace: Namespaces.Peer.CloudChannel, id: ._internalFromInt64Value(71)), title: "Forum", info: .group(.init(flags: [])), flags: .isForum)
