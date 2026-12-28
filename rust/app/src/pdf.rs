@@ -491,7 +491,7 @@ pub fn pixels(id: u64, _input: &[u8], output: &mut [u8]) -> bool {
     }
     let (output, pixels) = (output.as_chunks_mut::<4>().0, pixels.as_chunks::<4>().0);
     for (output, &[red, green, blue, alpha]) in output.iter_mut().zip(pixels) {
-        *output = [blue, green, red, alpha];
+        *output = [red, green, blue, alpha];
     }
     true
 }
