@@ -258,9 +258,11 @@ uint32_t telegram_media_mix_take(uint64_t id, const void *_Nonnull input, size_t
 TelegramRustAnswer telegram_media_mix_place_open(uint64_t id, const void *_Nonnull input, size_t count);
 uint32_t telegram_media_mix_place_run(uint64_t id, const void *_Nonnull input, size_t count, uint8_t *_Nonnull output, size_t length);
 
-TELEGRAM_RUST_ANSWER(telegram_pdf_names_tables);
+TELEGRAM_RUST_ANSWER(telegram_pdf_fonts);
 TELEGRAM_RUST_ANSWER(telegram_pdf_open);
 TELEGRAM_RUST_ANSWER(telegram_pdf_step);
+TELEGRAM_RUST_FILL(telegram_pdf_size);
+TELEGRAM_RUST_FILL(telegram_pdf_pixels);
 
 TELEGRAM_RUST_ANSWER(telegram_html_preview_plain_text);
 TELEGRAM_RUST_FILL(telegram_html_preview_is_widget);
