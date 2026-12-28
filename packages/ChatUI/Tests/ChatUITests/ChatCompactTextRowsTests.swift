@@ -56,6 +56,65 @@ extension ChatHistoryMediaModeTests {
         }
     }
 
+    func testBenchRowsOfAChatWithoutTopics() throws {
+        let chat = try resizeConversation(id: 81, title: "Plain group")
+        let photo = localTestPhoto(82)
+        func seconds(_ body: () throws -> Void) rethrows -> Double {
+            var from = timespec(), to = timespec()
+            clock_gettime(CLOCK_THREAD_CPUTIME_ID, &from)
+            try body()
+            clock_gettime(CLOCK_THREAD_CPUTIME_ID, &to)
+            return Double(to.tv_sec - from.tv_sec) + Double(to.tv_nsec - from.tv_nsec) / 1e9
+        }
+        for (label, type, header, media) in [("text-named", .bubble, .normal, nil), ("text-joined", .bubble, .short, nil), ("photo-named", .bubble, .normal, photo),
+                                             ("text-list", .list, .normal, nil), ("photo-list", .list, .normal, photo)] as [(String, ChatItemRenderType, ChatItemType.Header, Media?)] {
+            var times: [Double] = []
+            for round in 0 ..< 41 {
+                try times.append(seconds {
+                    for id in 1 ... Int32(200) {
+                        let message = chat.message(id, incoming: true, text: media == nil ? "Message \(id) of round \(round)" : "", media: media.map { [$0] } ?? [])
+                        let entry = ChatHistoryEntry.MessageEntry(message, message.index, false, type, .Full(rank: nil, rankType: .none, header: header), nil, .init())
+                        let row = ChatLoomHistoryItems.item(CGSize(width: 460, height: 0), entry: entry, interaction: chat.interaction, presentation: theme, channelCommentButton: nil, surface: .history(assistant: false))
+                        _ = row.makeSize(460, oldWidth: 0)
+                        if let text = row as? ChatCompactTextItem { XCTAssertNotNil(text.textRowLayout(width: 460, textOffset: 0)) } else { XCTAssertTrue(row is ChatCompactMediaItem) }
+                    }
+                })
+            }
+            times.sort()
+            print("BENCH \(label) us per row: min \(times[0] / 200 * 1e6) median \(times[20] / 200 * 1e6) p90 \(times[36] / 200 * 1e6)")
+        }
+    }
+
+    func testRowsOfAForumShownAsOneChatNameTheirTopicAndOpenIt() throws {
+        let context = try sharedCardAccount()
+        let forum = makeChatTestChannel(id: PeerId(namespace: Namespaces.Peer.CloudChannel, id: ._internalFromInt64Value(71)), title: "Forum", info: .group(.init(flags: [])), flags: .isForum)
+        let friend = user(PeerId(namespace: Namespaces.Peer.CloudUser, id: ._internalFromInt64Value(72)), name: "Alice"), me = user(context.peerId, name: "Me")
+        let interaction = ChatInteraction(chatLocation: .peer(forum.id), context: context, mode: .history)
+        var opened: Int64?
+        interaction.updateChatLocationThread = { opened = $0 }
+        let contact = TelegramMediaContact(firstName: "Ada", lastName: "Lovelace", phoneNumber: "+15550100", peerId: nil, vCardData: nil)
+        for media in [nil, localTestPhoto(73), contact] as [Media?] {
+            for (type, header, incoming, name) in [(.bubble, .normal, true, "Alice › Trips"), (.bubble, .short, true, nil), (.bubble, .normal, false, "› Trips"),
+                                                   (.list, .normal, true, "Alice › Trips")] as [(ChatItemRenderType, ChatItemType.Header, Bool, String?)] {
+                let message = makeChatTestMessage(stableId: 1, id: MessageId(peerId: forum.id, namespace: Namespaces.Message.Cloud, id: 1), threadId: 17, timestamp: 1_800_000_000,
+                                                  flags: incoming ? [.Incoming] : [], author: incoming ? friend : me, text: media == nil ? "Hello" : "", media: media.map { [$0] } ?? [],
+                                                  peers: SimpleDictionary([forum.id: forum, friend.id: friend, me.id: me]), associatedThreadInfo: .init(title: "Trips", icon: nil, iconColor: 0, isClosed: false))
+                let entry = ChatHistoryEntry.MessageEntry(message, message.index, false, type, .Full(rank: "Owner", rankType: .owner, header: header), nil, .init())
+                let row = ChatLoomHistoryItems.item(CGSize(width: 460, height: 0), entry: entry, interaction: interaction, presentation: theme, channelCommentButton: nil, surface: .history(assistant: false))
+                let text = row as? ChatCompactTextItem, photo = row as? ChatCompactMediaItem, card = row as? ChatCompactCardItem
+                XCTAssertTrue(text != nil || photo != nil || card != nil, "\(row)")
+                let bubbled: ChatCompactChrome.Header? = text.map { $0.listHeader ?? $0.chrome.header } ?? photo?.mediaChrome?.header ?? card?.chrome.header
+                let list: ChatCompactChrome.List? = photo?.listChrome ?? card?.listChrome
+                let line: ChatTextSpans? = list?.author ?? bubbled?.author.spans
+                XCTAssertEqual(line?.string, photo != nil && type == .bubble && name != nil ? "› Trips" : name, "\(row)")
+                XCTAssertEqual((list?.badge ?? bubbled?.badge)?.spans.string, line?.string == "Alice › Trips" ? " Owner" : nil, "\(row)")
+                opened = nil
+                if case let .callback(title, open, _)? = line?.links.last?.value as? inAppLink { open(title) }
+                XCTAssertEqual(opened, name.map { _ in 17 })
+            }
+        }
+    }
+
     func testCompactTextItemFastPathsWebpageReuseAndScheduledRepeatStamps() throws {
         let context = try sharedCardAccount()
         let groupId = PeerId(namespace: Namespaces.Peer.CloudGroup, id: ._internalFromInt64Value(61))
