@@ -1,9 +1,7 @@
 use loom_bridge::{LoomBridgeAnswer, find, keep};
 use std::sync::Mutex;
 use std::thread;
-use telegram_media_mix::{
-    Color, Matrix, Order, Resampler, Size, Track, Transform, place_into,
-};
+use telegram_media_mix::{Color, Matrix, Order, Resampler, Size, Track, Transform, place_into};
 
 type KeptResampler = Mutex<(Option<Resampler>, Vec<[f32; 2]>)>;
 
@@ -369,7 +367,7 @@ fn film_frame(key: u64) -> Option<(Color, Size, Order, usize)> {
     };
     size.bytes()?;
     let order = if bit(34) { Order::Bgra } else { Order::Rgba };
-    let processors = thread::available_parallelism().map_or(1, usize::from);
+    let processors = thread::available_parallelism().map_or(1, usize::from) / 2;
     Some((color, size, order, processors))
 }
 

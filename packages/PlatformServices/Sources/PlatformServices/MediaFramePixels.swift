@@ -34,8 +34,6 @@ struct MediaColorWeights {
         green = 1 - red - blue
         (luma, chroma, base) = look.isFullRange ? (1, 1, 0) : (219.0 / 255, 224.0 / 255, 16)
     }
-
-    static func fixed(_ value: Double) -> Int { Int((value * 65536).rounded()) }
 }
 
 extension PlatformVideoFrame {
