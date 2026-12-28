@@ -1,51 +1,79 @@
+import BoundedInflate
 import Foundation
 import Svg
+import TelegramRust
+
+public final class PDFFonts {
+    fileprivate let id: UInt64, files: (SvgFontStyle) -> [Data]
+
+    public init(_ files: @escaping (SvgFontStyle) -> [Data]) { (id, self.files) = (telegram_pdf_fonts(0, [], 0).object ?? 0, files) }
+
+    deinit { _ = loom_bridge_free(id) }
+
+    fileprivate func list(_ style: UInt8) -> [UInt8] {
+        let family: SvgFontStyle.Family = style < 4 ? .sans : style < 8 ? .serif : .mono
+        return files(SvgFontStyle(family, isBold: style & 1 != 0, isItalic: style & 2 != 0)).reduce(into: []) { $0 += PDFDocument.number($1.count) + $1 }
+    }
+}
 
 public final class PDFDocument {
-    public static let mostPixels = 1 << 24
+    private enum Command { static let next: UInt8 = 0, pixels: UInt8 = 1, text: UInt8 = 2 }
+    private enum Reply { static let isCancelled: UInt8 = 1, unpack: UInt8 = 2, fonts: UInt8 = 3, opened: UInt8 = 4, drawn: UInt8 = 5, text: UInt8 = 6 }
 
-    private let file: PDFFile
-    private let fonts: SvgFonts, isCancelled: () -> Bool
-    public var pageCount: Int { file.pageCount }
+    private static let mostPixels = 1 << 24
 
-    public init?(_ data: Data, isCancelled: @escaping () -> Bool = { false }, fonts: @escaping SvgFonts) {
-        guard let file = PDFFile(data, isCancelled: isCancelled) else { return nil }
-        (self.file, self.fonts, self.isCancelled) = (file, fonts, isCancelled)
+    private let id: UInt64, fonts: PDFFonts, isCancelled: () -> Bool
+    public private(set) var pageCount = 0
+
+    public init?(_ data: Data, isCancelled: @escaping () -> Bool = { false }, fonts: PDFFonts) {
+        guard let id = telegram_pdf_open(fonts.id, [UInt8](data), data.count).object else { return nil }
+        (self.id, self.fonts, self.isCancelled) = (id, fonts, isCancelled)
+        guard let count = answer([Command.next], Reply.opened) else { return nil }
+        pageCount = Self.integer(count)
     }
+
+    deinit { _ = loom_bridge_free(id) }
 
     public func size(ofPage index: Int) -> CGSize? {
-        file.pageSize(at: index)
+        var sides = [UInt8](repeating: 0, count: 16)
+        guard index >= 0, telegram_pdf_size(id, Self.number(index), 8, &sides, sides.count) == TELEGRAM_RUST_DONE else { return nil }
+        func side(_ bytes: ArraySlice<UInt8>) -> Double { Double(bitPattern: UInt64(bitPattern: Int64(Self.integer(bytes)))) }
+        return CGSize(width: side(sides[..<8]), height: side(sides[8...]))
     }
 
-    public func pixels(ofPage index: Int, width: Int, height: Int) -> [UInt8]? {
-        guard width > 0, height > 0, width <= Self.mostPixels / height, let canvas = canvas(ofPage: index, width, height), let page = file.page(at: index) else { return nil }
-        if page.dictionary["Group"] == nil { canvas.erase(255) }
-        PDFPainter(file, canvas, matrix(page, Double(width), Double(height)), fonts: fonts).draw(page)
-        canvas.flatten()
-        return file.budget.isStopped ? nil : canvas.pixels
-    }
-
-    private func canvas(ofPage index: Int, _ width: Int, _ height: Int) -> PDFCanvas? {
-        guard index >= 0, index < file.pageCount else { return nil }
-        file.budget = PDFBudget(PDFBudget.page, isCancelled: isCancelled)
-        return PDFCanvas(width: width, height: height, file.budget)
+    public func bgraPixels(ofPage index: Int, width: Int, height: Int) -> [UInt8]? {
+        guard index >= 0, width > 0, height > 0, width <= Self.mostPixels / height,
+              answer([Command.pixels] + Self.number(index) + Self.number(width) + Self.number(height), Reply.drawn) != nil else { return nil }
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        return telegram_pdf_pixels(id, [], 0, &pixels, pixels.count) == TELEGRAM_RUST_DONE ? pixels : nil
     }
 
     public func text(ofPage index: Int) -> String? {
-        guard let size = size(ofPage: index), let canvas = canvas(ofPage: index, 1, 1), let page = file.page(at: index) else { return nil }
-        let painter = PDFPainter(file, canvas, matrix(page, Double(size.width), Double(size.height)), isTextOnly: true, fonts: fonts)
-        painter.draw(page)
-        return file.budget.isStopped ? nil : painter.string
+        guard index >= 0 else { return nil }
+        return answer([Command.text] + Self.number(index), Reply.text).map { String(decoding: $0, as: UTF8.self) }
     }
 
-    private func matrix(_ page: PDFFile.Page, _ width: Double, _ height: Double) -> PDFMatrix {
-        let box = page.box, turned: PDFMatrix, size: PDFPoint
-        switch page.turns {
-        case 1: (turned, size) = (PDFMatrix(0, 1, 1, 0, -box.bottom, -box.left), PDFPoint(box.height, box.width))
-        case 2: (turned, size) = (PDFMatrix(-1, 0, 0, 1, box.right, -box.bottom), PDFPoint(box.width, box.height))
-        case 3: (turned, size) = (PDFMatrix(0, -1, -1, 0, box.top, box.right), PDFPoint(box.height, box.width))
-        default: (turned, size) = (PDFMatrix(1, 0, 0, -1, -box.left, box.top), PDFPoint(box.width, box.height))
+    private func answer(_ command: [UInt8], _ wanted: UInt8) -> ArraySlice<UInt8>? {
+        var command = command
+        while let reply = telegram_pdf_step(id, command, command.count).bytes, let kind = reply.first {
+            switch kind {
+            case Reply.isCancelled: command = [Command.next, isCancelled() ? 1 : 0]
+            case Reply.unpack: command = Self.inflate(reply).map { [Command.next, 1] + $0 } ?? [Command.next, 0]
+            case Reply.fonts: command = [Command.next] + fonts.list(reply[1])
+            default: return kind == wanted ? reply.dropFirst() : nil
+            }
         }
-        return turned * PDFMatrix(width / size.x, 0, 0, height / size.y)
+        return nil
     }
+
+    private static func inflate(_ request: [UInt8]) -> [UInt8]? {
+        let limit = integer(request[1 ..< 9]), end = request.count
+        if let output = BoundedInflate.decompress(request, in: 9 ..< end, format: .zlib, maximumOutputSize: limit, allowsTrailingBytes: true, keepsPartialOutput: true), !output.isEmpty { return output }
+        let start = request[9] & 15 == 8 ? 11 : 9
+        return BoundedInflate.decompress(request, in: start ..< end, format: .raw, maximumOutputSize: limit, allowsTrailingBytes: true, keepsPartialOutput: true)
+    }
+
+    fileprivate static func number(_ value: Int) -> [UInt8] { (0 ..< 8).map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) } }
+
+    private static func integer(_ bytes: ArraySlice<UInt8>) -> Int { bytes.reversed().reduce(0) { $0 << 8 | Int($1) } }
 }
