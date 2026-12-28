@@ -130,41 +130,15 @@ extension ChatCompactChrome {
                                                              hidesDate: ChatCompactChrome.hidesTimestamp(message, mode: interaction.mode, isIncoming: incoming, isList: true)),
                                                        isIncoming: incoming, isList: true, leading: marks.lead)
 
-            switch itemType {
-            case let .Full(rank, rankType, header):
-                showsAvatar = !interaction.assistantLayout
-                let titlePeer = chat == .channel ? message.peers[message.id.peerId] ?? peer : peer
-                if header == .normal, ChatCompactChrome.showsAuthor(message, title: titlePeer.displayTitle, interaction: interaction) {
-                    let color = ChatCompactChrome.authorColor(titlePeer, interaction: interaction, presentation: presentation, incoming: incoming, bubbled: false)
-                    let name = ChatTextSpans.Segment(titlePeer.displayTitle, link: inAppLink.peerInfo(link: "", peerId: titlePeer.id, action: nil,
-                                                                                             openChat: titlePeer.isChannel, postId: nil, callback: interaction.openInfo))
-                    let via = ChatCompactChrome.viaBot(message, interaction: interaction, presentation: presentation, isIncoming: incoming, isList: true)
-                    author = ChatTextSpans(segments: [name] + (via.map { [ChatTextSpans.Segment(" ", font: .normal(.text))] + $0 } ?? []), color: color, font: .medium(.text))
-                    status = chat == .group ? ChatCompactChrome.authorStatus(titlePeer, message: message, color: color) : nil
-                    if let rank {
-                        let color = ChatCompactChrome.rankColor(rankType, presentation: presentation, fallback: gray)
-                        badge = ChatCompactChrome.rankBadge(rank, color: color)
-                        badgeBox = badge == nil || rankType == .none ? nil : color
-                    } else if ChatHistoryRowActions.authorIsChannel(message: message, account: context.account) {
-                        badge = line(ChatTextSpans(" " + L.chat.channelBadge, color: gray, font: .normal(.short)), interactions: TextViewInteractions())
-                        badgeBox = nil
-                    } else {
-                        badge = nil
-                        badgeBox = nil
-                    }
-                } else {
-                    author = nil
-                    badge = nil
-                    badgeBox = nil
-                    status = nil
-                }
-            case .Short:
-                showsAvatar = false
-                author = nil
-                badge = nil
-                badgeBox = nil
-                status = nil
-            }
+            showsAvatar = itemType.compactHeader.full && !interaction.assistantLayout
+            let titlePeer = chat == .channel ? message.peers[message.id.peerId] ?? peer : peer
+            let header = ChatCompactChrome.fillsName(itemType) ? ChatCompactChrome.listHeader(message, peer: titlePeer, itemType: itemType, interaction: interaction,
+                                                                                              presentation: presentation, isIncoming: incoming) : nil
+            author = header?.author.spans
+            status = chat == .group ? header?.status : nil
+            badgeBox = header?.badgeBox
+            let isChannel = header != nil && itemType.compactHeader.rank == nil && ChatHistoryRowActions.authorIsChannel(message: message, account: context.account)
+            badge = isChannel ? line(ChatTextSpans(" " + L.chat.channelBadge, color: gray, font: .normal(.short)), interactions: TextViewInteractions()) : header?.badge
         }
 
         func blockWidth(_ width: CGFloat) -> CGFloat {

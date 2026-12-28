@@ -175,15 +175,6 @@ enum ChatCompactChrome {
         return ChatHistoryMetrics.bubbleNeighbors(mergedAbove: header.style == .short, mergedBelow: !header.full || keyboard, side: keyboard)
     }
 
-    static func hasTopicLink(_ message: Message, renderType: ChatItemRenderType, itemType: ChatItemType, interaction: ChatInteraction) -> Bool {
-        guard message.associatedThreadInfo != nil, message.threadId != 1 || message.flags.contains(.Incoming),
-              interaction.mode == .history || (interaction.mode == .preview && interaction.chatLocation.threadId == nil),
-              let peer = message.peers[message.id.peerId], peerIsChannelForum(peer),
-              !peer.displayForumAsTabs(splitState: interaction.interactionContext.layout) else { return false }
-        let header = itemType.compactHeader
-        return renderType == .list ? header.full : header.style != .short
-    }
-
     static func chat(_ message: Message, interaction: ChatInteraction, text: Bool = false) -> Chat? {
         guard let peer = historyPeer(message, chatPeerId: interaction.peerId, chatPeer: interaction.peer, mode: interaction.mode) ?? threadRootPeer(message, interaction: interaction) else { return nil }
         switch message.id.peerId.namespace {
@@ -421,7 +412,7 @@ extension ChatCompactChrome {
         if chat != .channel, showsAuthor, fillsName(itemType), let header = guestChatHeader(message, interaction: interaction, presentation: presentation, isIncoming: isIncoming) {
             return Layout(chat: chat, peer: peer, header: header, avatarInset: chat == .group && isIncoming ? avatarInset : 0)
         }
-        let via = fillsName(itemType) ? viaBot(message, interaction: interaction, presentation: presentation, isIncoming: isIncoming) : nil
+        let via = fillsName(itemType) ? nameSuffix(message, interaction: interaction, presentation: presentation, isIncoming: isIncoming) : nil
         let viaHeader = via.flatMap { line($0, interactions: LinkHooks.globalLinkExecutor()) }.map { Header(author: $0, badge: nil, badgeBox: nil) }
         if chat == .channel {
             let profiles = hasProfiles(message), author = profiles && message.author?.id != message.id.peerId ? message.author : nil
@@ -572,12 +563,22 @@ extension ChatCompactChrome {
         return Header.Status(peer: peer, size: size, image: image, color: color)
     }
 
-    static func viaBot(_ message: Message, interaction: ChatInteraction, presentation: TelegramPresentationTheme, isIncoming: Bool, isList: Bool = false) -> [ChatTextSpans.Segment]? {
-        guard message.hasInlineAttribute, message.forwardInfo?.psaType == nil, let bot = message.inlinePeer, let address = bot.username else { return nil }
-        return [
-            .init("\(L.chat.messageVia) ", color: isList ? presentation.colors.grayText : presentation.chat.bubble(isIncoming, true).grayText, font: ChatBubbleFonts.current.nameFont),
-            .init("@" + address, color: presentation.chat.bubble(isIncoming, !isList).link, font: ChatBubbleFonts.current.nameFont,
-                  link: inAppLink.callback("@" + address, { [weak interaction] parameter in interaction?.updateInput(with: parameter + " ") }))
+    static func nameSuffix(_ message: Message, interaction: ChatInteraction, presentation: TelegramPresentationTheme, isIncoming: Bool, isList: Bool = false) -> [ChatTextSpans.Segment]? {
+        let topic = message.associatedThreadInfo.flatMap { topic -> Message.AssociatedThreadInfo? in
+            guard message.threadId != 1 || message.flags.contains(.Incoming), interaction.mode == .history || (interaction.mode == .preview && interaction.chatLocation.threadId == nil),
+                  let peer = message.peers[message.id.peerId], peerIsChannelForum(peer), !peer.displayForumAsTabs(splitState: interaction.interactionContext.layout) else { return nil }
+            return topic
+        }
+        let bot = message.hasInlineAttribute && message.forwardInfo?.psaType == nil ? message.inlinePeer?.username : nil
+        guard topic != nil || bot != nil else { return nil }
+        let font = ChatBubbleFonts.current.nameFont, link = presentation.chat.bubble(isIncoming, !isList).link
+        let named: [ChatTextSpans.Segment] = topic.map { topic in
+            [.init("› " + topic.title, color: link, font: font, link: inAppLink.callback(topic.title, { [weak interaction, id = message.threadId] _ in interaction?.updateChatLocationThread(id) }))]
+        } ?? []
+        guard let bot else { return named }
+        return named + [
+            .init("\(topic == nil ? "" : " ")\(L.chat.messageVia) ", color: isList ? presentation.colors.grayText : presentation.chat.bubble(isIncoming, true).grayText, font: font),
+            .init("@" + bot, color: link, font: font, link: inAppLink.callback("@" + bot, { [weak interaction] parameter in interaction?.updateInput(with: parameter + " ") }))
         ]
     }
 
@@ -729,7 +730,7 @@ extension ChatCompactChrome {
         guard case let .Full(rank, rankType, _) = itemType else { return nil }
         let nameColor = authorColor(peer, interaction: interaction, presentation: presentation, incoming: isIncoming, bubbled: false, psa: psa)
         let cache = interaction.compactListHeaders
-        let via = psa ? nil : viaBot(message, interaction: interaction, presentation: presentation, isIncoming: isIncoming, isList: true)
+        let via = psa ? nil : nameSuffix(message, interaction: interaction, presentation: presentation, isIncoming: isIncoming, isList: true)
         let author: ChatHostSelectableText
         if hidden || via != nil {
             let link = hidden ? nil : inAppLink.peerInfo(link: "", peerId: peer.id, action: nil, openChat: peer.isChannel, postId: nil, callback: interaction.openInfo)
