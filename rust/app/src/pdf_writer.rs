@@ -321,7 +321,7 @@ fn add(id: u64, input: &[u8], _: &mut [u8]) -> bool {
 }
 
 fn read(id: u64, input: &[u8], output: &mut [u8]) -> bool {
-    let copy = || {
+    let mut copy = || {
         let job = find::<Mutex<Job>>(id)?;
         let mut job = job.lock().ok()?;
         let file = &mut job.file;
