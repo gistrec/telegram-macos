@@ -43,7 +43,7 @@ final class RainPainter: TexturePainter {
         self.init(nil)
         Self.queue.async { [weak self] in
             let pictures = files.compactMap(decode)
-            if pictures.count == 2 { self?.rain = MatrixRain(symbols: pictures[0], noise: pictures[1]) }
+            if pictures.count == 2 { _ = MatrixRain(symbols: pictures[0], noise: pictures[1]) }
         }
     }
 
