@@ -107,7 +107,7 @@ public struct OpenTypeFace {
         return read(table.offset + start, count).map(FontBytes.init)
     }
 
-    func pack(_ tags: [String], large: String? = nil, marks: [String] = []) -> [UInt8] {
+    func pack(_ tags: [String], large: String? = nil) -> [UInt8] {
         var parts: [([UInt8], [UInt8])] = []
         for tag in tags {
             guard let data = table(tag)?.bytes, !data.isEmpty else { continue }
@@ -116,7 +116,6 @@ public struct OpenTypeFace {
         if let large, let (offset, count) = tables[large], (1...Self.maximumLargeTableBytes).contains(count), let data = read(offset, count), !data.isEmpty {
             parts.append((Array(large.utf8), data))
         }
-        for tag in marks where has(tag) && !parts.contains(where: { $0.0.elementsEqual(tag.utf8) }) { parts.append((Array(tag.utf8), [])) }
         var header: [UInt8] = [0, 1, 0, 0, UInt8(parts.count >> 8), UInt8(parts.count & 0xFF), 0, 0, 0, 0, 0, 0]
         var offset = 12 + parts.count * 16
         var body: [UInt8] = []

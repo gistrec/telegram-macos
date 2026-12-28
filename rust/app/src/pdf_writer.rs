@@ -6,6 +6,9 @@ use telegram_pdf_writer::{
     Alignment, FontFile, Host, Layout, Pages, Run, Style, lay_out, needs_shaping, stored,
 };
 
+const UNKNOWN: u64 = u64::MAX;
+const MOST_TABLES: usize = 16;
+
 struct Reader<'a>(&'a [u8]);
 
 impl<'a> Reader<'a> {
@@ -68,15 +71,45 @@ impl<'a> Reader<'a> {
 
 struct OpenFile {
     tables: Vec<u8>,
+    count: usize,
     is_slanted: bool,
+}
+
+impl OpenFile {
+    fn new(is_slanted: bool) -> Self {
+        Self {
+            tables: vec![0; 12 + MOST_TABLES * 16],
+            count: 0,
+            is_slanted,
+        }
+    }
+
+    fn add(&mut self, tag: &[u8], table: &[u8]) -> Option<()> {
+        if self.count == MOST_TABLES || tag.len() != 4 {
+            return None;
+        }
+        let place = [self.tables.len(), table.len()].map(|value| (value as u32).to_be_bytes());
+        let record = &mut self.tables[12 + self.count * 16..][..16];
+        record[..4].copy_from_slice(tag);
+        record[8..].copy_from_slice(place.as_flattened());
+        self.count += 1;
+        self.tables[5] = self.count as u8;
+        self.tables.extend_from_slice(table);
+        Some(())
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Font {
+    named: Option<usize>,
+    plain: Option<Option<usize>>,
 }
 
 #[derive(Default)]
 struct Facts {
     stores: bool,
     files: Vec<OpenFile>,
-    fonts: Vec<Option<usize>>,
-    plain: HashMap<usize, Option<usize>>,
+    fonts: Vec<Font>,
     fallbacks: HashMap<(char, usize), Option<usize>>,
     forms: HashMap<String, String>,
     outlines: HashMap<[usize; 3], Option<Vec<u8>>>,
@@ -88,6 +121,7 @@ struct Job {
     layout: Layout,
     facts: Facts,
     pages: Option<Pages>,
+    file: Vec<u8>,
 }
 
 struct Caller<'a> {
@@ -106,11 +140,12 @@ impl Caller<'_> {
 
 impl<'a> Host<'a> for Caller<'a> {
     fn font_file(&mut self, font: usize) -> Option<usize> {
-        *self.facts.fonts.get(font)?
+        self.facts.fonts.get(font)?.named
     }
 
     fn plain_font_file(&mut self, font: usize) -> Option<usize> {
-        self.known(self.facts.plain.get(&font), [0, font as u64, 0, 0])
+        let answer = self.facts.fonts.get(font)?.plain;
+        self.known(answer.as_ref(), [0, font as u64, 0, 0])
     }
 
     fn font_file_containing(&mut self, character: char, font: usize) -> Option<usize> {
@@ -162,13 +197,15 @@ impl Job {
         while !input.0.is_empty() {
             match input.number()? {
                 0 => self.runs.push(input.run()?),
-                1 => facts.files.push(OpenFile {
-                    is_slanted: input.number()? == 1,
-                    tables: input.data()?.to_vec(),
-                }),
-                2 => facts.fonts.push(input.file()?),
+                1 => facts.files.push(OpenFile::new(input.number()? == 1)),
+                2 => {
+                    let (named, plain) = (input.file()?, input.number()?);
+                    let plain = (plain != UNKNOWN).then(|| (plain as usize).checked_sub(1));
+                    facts.fonts.push(Font { named, plain });
+                }
                 3 => {
-                    facts.plain.insert(input.size()?, input.file()?);
+                    let font = facts.fonts.get_mut(input.size()?)?;
+                    font.plain = Some(input.file()?);
                 }
                 4 => {
                     let font = input.size()?;
@@ -183,6 +220,7 @@ impl Job {
                     let outline = Some(input.data()?.to_vec()).filter(|data| !data.is_empty());
                     facts.outlines.insert(place, outline);
                 }
+                7 => facts.files.last_mut()?.add(input.data()?, input.data()?)?,
                 _ => return None,
             }
         }
@@ -207,7 +245,8 @@ impl Job {
         if !caller.questions.is_empty() {
             return Some(asked(&caller.questions));
         }
-        let mut answer = file?;
+        self.file = file?;
+        let mut answer = (self.file.len() as u64).to_le_bytes().to_vec();
         answer.push(1);
         Some(answer)
     }
@@ -247,6 +286,7 @@ fn start(options: u64, input: &[u8]) -> LoomBridgeAnswer {
                     ..Facts::default()
                 },
                 pages: None,
+                file: Vec::new(),
             }))
         },
     )
@@ -276,7 +316,24 @@ fn letters(id: u64, _: &[u8]) -> LoomBridgeAnswer {
 }
 
 fn add(id: u64, input: &[u8], _: &mut [u8]) -> bool {
-    find::<Mutex<Job>>(id).is_some_and(|job| job.lock().is_ok_and(|mut job| job.add(input).is_some()))
+    let job = find::<Mutex<Job>>(id);
+    job.is_some_and(|job| job.lock().is_ok_and(|mut job| job.add(input).is_some()))
+}
+
+fn read(id: u64, input: &[u8], output: &mut [u8]) -> bool {
+    let copy = || {
+        let job = find::<Mutex<Job>>(id)?;
+        let mut job = job.lock().ok()?;
+        let file = &mut job.file;
+        let start = Reader(input).size()?;
+        let end = start.checked_add(output.len())?;
+        output.copy_from_slice(file.get(start..end)?);
+        if end == file.len() {
+            *file = Vec::new();
+        }
+        Some(())
+    };
+    copy().is_some()
 }
 
 fn next(id: u64, _: &[u8]) -> LoomBridgeAnswer {
@@ -302,5 +359,6 @@ loom_bridge::border! {
 
 loom_bridge::border! {
     fill telegram_pdf_writer_add = add;
+    fill telegram_pdf_writer_read = read;
     fill telegram_pdf_writer_needs_shaping = needs;
 }
