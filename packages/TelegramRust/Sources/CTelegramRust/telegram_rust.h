@@ -408,6 +408,12 @@ TELEGRAM_RUST_FILL(telegram_duck_wire_framer_feed);
 TELEGRAM_RUST_FILL(telegram_png_dimensions);
 TELEGRAM_RUST_ANSWER(telegram_png_pixels);
 TELEGRAM_RUST_ANSWER(telegram_png_encode);
+TELEGRAM_RUST_ANSWER(telegram_pdf_writer_start);
+TELEGRAM_RUST_ANSWER(telegram_pdf_writer_letters);
+TELEGRAM_RUST_ANSWER(telegram_pdf_writer_next);
+TELEGRAM_RUST_FILL(telegram_pdf_writer_add);
+TELEGRAM_RUST_FILL(telegram_pdf_writer_read);
+TELEGRAM_RUST_FILL(telegram_pdf_writer_needs_shaping);
 
 TELEGRAM_RUST_ANSWER(telegram_subject_cutout_open);
 TELEGRAM_RUST_ANSWER(telegram_subject_cutout_read);

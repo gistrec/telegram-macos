@@ -12,6 +12,7 @@ mod subset;
 mod test_font;
 mod typeface;
 
+pub use composer::Pages;
 pub use letters::needs_shaping;
 pub use store::stored;
 pub use style::{Alignment, Layout, Run, Style};
@@ -36,16 +37,24 @@ pub trait Host<'a> {
 
     fn composed(&mut self, letter: &str) -> String;
 
+    fn outline(&mut self, _file: usize, _start: usize, _count: usize) -> Option<&'a [u8]> {
+        None
+    }
+
     fn compressed(&mut self, bytes: &[u8]) -> Vec<u8> {
         stored(bytes)
     }
 }
 
 pub fn document<'a>(text: &str, runs: &[Run], layout: &Layout, host: &mut impl Host<'a>) -> Option<Vec<u8>> {
+    lay_out(text, runs, layout, host)?.finish(host)
+}
+
+pub fn lay_out<'a>(text: &str, runs: &[Run], layout: &Layout, host: &mut impl Host<'a>) -> Option<Pages> {
     if !layout.is_valid() || text.encode_utf16().count() > MAXIMUM_TEXT_UNITS || needs_shaping(text) {
         return None;
     }
     let mut composer = composer::Composer::new(layout, host);
     composer.add(text, runs)?;
-    composer.finish()
+    Some(composer.pages())
 }

@@ -15,6 +15,10 @@ pub fn encode(width: i64, height: i64, premultiplied_rgba: &[u8], compressed: bo
     encode_with_workers(width, height, premultiplied_rgba, compressed, workers)
 }
 
+pub fn zlib(bytes: &[u8]) -> Vec<u8> {
+    deflate::zlib(bytes)
+}
+
 pub fn encode_with_workers(
     width: i64,
     height: i64,

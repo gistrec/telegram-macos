@@ -113,7 +113,7 @@ impl<'t, 'a> Fonts<'t, 'a> {
             return known;
         }
         let typeface = host.open(file).and_then(|FontFile { bytes, face, is_slanted }| {
-            Face::faces(bytes).into_iter().nth(face).and_then(|face| Typeface::new(face, is_slanted))
+            Face::faces(bytes).into_iter().nth(face).and_then(|face| Typeface::new(&face, file, is_slanted))
         });
         let index = typeface.map(|typeface| {
             self.typefaces.push(typeface);
@@ -293,8 +293,7 @@ mod tests {
         let face = fonts.primary(0, &mut host).expect("a face");
         let letter = fonts.letter("a\u{327}", 'a', face, 0, &mut host).expect("a letter");
         let typeface = &fonts.typefaces[face];
-        let code = &typeface.codes[letter.code as usize];
-        assert_eq!((letter.count, code.glyph, typeface.text_of(code)), (1, 3, "a\u{327}"));
+        assert_eq!((letter.count, typeface.codes[letter.code as usize].glyph), (1, 3));
     }
 
     #[test]

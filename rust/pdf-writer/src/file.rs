@@ -1,6 +1,6 @@
 use crate::Host;
 use crate::numbers::{hex, list, number};
-use crate::typeface::Typeface;
+use crate::typeface::EmbeddedFont;
 
 const START: &[u8] = b"%PDF-1.7\n%\xE2\xE3\xCF\xD3\n";
 const FIRST: usize = 3;
@@ -31,15 +31,14 @@ impl File {
         self.bytes.extend_from_slice(b"\nendstream\nendobj\n");
     }
 
-    pub fn typeface<'a>(&mut self, typeface: &Typeface, host: &mut impl Host<'a>) -> Option<()> {
-        let program = typeface.program()?;
+    pub fn font<'a>(&mut self, font: &EmbeddedFont, program: &[u8], host: &mut impl Host<'a>) {
         let first = self.next();
-        let codes = &typeface.codes;
+        let codes = &font.codes;
         let hash =
             codes.iter().fold(2_166_136_261u32, |hash, code| (hash ^ u32::from(code.glyph)).wrapping_mul(16_777_619));
         let tag: String = (0..6).map(|place| char::from(b'A' + ((hash >> (place * 5)) % 26) as u8)).collect();
-        let name = format!("/{tag}+{}", typeface.name);
-        let widths = listed(codes.iter().map(|code| typeface.font.advance(code.glyph) * 1000.0));
+        let name = format!("/{tag}+{}", font.name);
+        let widths = listed(font.widths.iter().map(|width| width * 1000.0));
         let descendant = first + 1;
         self.object(&format!(
             "<< /Type /Font /Subtype /Type0 /BaseFont {name} /Encoding /Identity-H \
@@ -56,19 +55,18 @@ impl File {
         self.object(&format!(
             "<< /Type /FontDescriptor /FontName {name} /Flags {} /FontBBox [{}] /ItalicAngle {} /Ascent {} \
              /Descent {} /CapHeight {} /StemV 80 /FontFile2 {} 0 R >>",
-            if typeface.italic_angle == 0.0 { 32 } else { 96 },
-            listed(typeface.bounds),
-            listed([typeface.italic_angle]),
-            listed([typeface.ascent * 1000.0]),
-            listed([-typeface.descent * 1000.0]),
-            listed([typeface.cap_height * 1000.0]),
+            if font.italic_angle == 0.0 { 32 } else { 96 },
+            listed(font.bounds),
+            listed([font.italic_angle]),
+            listed([font.ascent * 1000.0]),
+            listed([-font.descent * 1000.0]),
+            listed([font.cap_height * 1000.0]),
             first + 3
         ));
-        self.stream(&format!(" /Length1 {}", program.len()), &host.compressed(&program));
+        self.stream(&format!(" /Length1 {}", program.len()), &host.compressed(program));
         let glyphs: Vec<u8> = codes.iter().flat_map(|code| code.glyph.to_be_bytes()).collect();
         self.stream("", &host.compressed(&glyphs));
-        self.stream("", &host.compressed(&unicode_map(typeface)));
-        Some(())
+        self.stream("", &host.compressed(&unicode_map(font)));
     }
 
     pub fn finish(mut self, pages: usize, size: [f64; 2], fonts: &str) -> Vec<u8> {
@@ -109,14 +107,14 @@ fn listed(values: impl IntoIterator<Item = f64>) -> String {
     output.into_iter().map(char::from).collect()
 }
 
-fn unicode_map(typeface: &Typeface) -> Vec<u8> {
+fn unicode_map(font: &EmbeddedFont) -> Vec<u8> {
     let mut map = b"/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n\
         /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n\
         /CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n\
         1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n"
         .to_vec();
     let entries: Vec<(u16, &str)> =
-        (0..=u16::MAX).zip(&typeface.codes).map(|(code, entry)| (code, typeface.text_of(entry))).skip(1).collect();
+        (0..=u16::MAX).zip(&font.codes).map(|(code, entry)| (code, &font.texts[entry.text.clone()])).skip(1).collect();
     for block in entries.chunks(100) {
         number(block.len() as f64, &mut map);
         map.extend_from_slice(b" beginbfchar\n");
