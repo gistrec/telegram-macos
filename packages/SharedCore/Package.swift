@@ -112,7 +112,7 @@ if portableOnly {
         .target(
             name: "LoomSignalBridge",
             dependencies: ["LoomCore", "LoomNavigation", "LoomUI"].map { .product(name: $0, package: "Loom") } + ["Colors", "IdentifiedEquatable", "Strings"].map { .product(name: $0, package: "Strings") }
-                + [.product(name: "PlatformServices", package: "PlatformServices"), .product(name: "SwiftSignalKit", package: "TelegramEngine"), .product(name: "TelegramRust", package: "TelegramRust"), .product(name: "ImageDecodeXPC", package: "ImageDecodeXPC")] + pixels),
+                + [.product(name: "PlatformServices", package: "PlatformServices"), .product(name: "SwiftSignalKit", package: "TelegramEngine"), .product(name: "TelegramRust", package: "TelegramRust")] + pixels),
         .testTarget(name: "LoomSignalBridgeTests", dependencies: ["LoomSignalBridge"] + ["LoomCompiler", "LoomCore", "LoomNavigation", "LoomUI"].map { .product(name: $0, package: "Loom") } + [.product(name: "PlatformServices", package: "PlatformServices"), .product(name: "PlatformTestSupport", package: "PlatformServices", condition: .when(platforms: [.linux, .windows]))]),
         .target(
             name: "SharedCore",
