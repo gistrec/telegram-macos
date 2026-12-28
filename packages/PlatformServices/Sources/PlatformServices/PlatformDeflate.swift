@@ -14,14 +14,13 @@ public struct PlatformDeflate {
     private var output: [UInt8]
     private var adlerLow: UInt32 = 1, adlerHigh: UInt32 = 0
 
-    private let stores: Bool, isRaw: Bool
+    private let isRaw: Bool
 
-    public init(stores: Bool = false, isRaw: Bool = false) {
-        self.stores = stores
+    public init(isRaw: Bool = false) {
         self.isRaw = isRaw
         output = isRaw ? [] : [0x78, 0x01]
-        heads = stores ? [] : [Int32](repeating: -1, count: 1 << 15)
-        tokens = stores ? [] : [UInt64](repeating: 0, count: Self.segment / 4 + 2)
+        heads = [Int32](repeating: -1, count: 1 << 15)
+        tokens = [UInt64](repeating: 0, count: Self.segment / 4 + 2)
         input.reserveCapacity(Self.window + Self.segment * 2)
     }
 
@@ -47,7 +46,7 @@ public struct PlatformDeflate {
 
     private mutating func compress(isLast: Bool) {
         if !isRaw { updateChecksum() }
-        if stores || start == input.count { return store(isLast: isLast) }
+        if start == input.count { return store(isLast: isLast) }
         var literals = [Int](repeating: 0, count: 286), distances = [Int](repeating: 0, count: 30)
         findMatches(&literals, &distances)
         literals[256] = 1
@@ -85,7 +84,7 @@ public struct PlatformDeflate {
             align()
             for value in isRaw ? [] : [adlerHigh, adlerLow] { output += [UInt8(value >> 8), UInt8(value & 255)] }
         }
-        start = min(input.count, stores ? 0 : Self.window)
+        start = min(input.count, Self.window)
         dropped += input.count - start
         input.removeFirst(input.count - start)
     }
