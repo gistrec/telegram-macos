@@ -6,8 +6,10 @@ const TOGETHER: usize = 8;
 const FARTHEST: f64 = (1u64 << 52) as f64;
 const CACHED_FILTERS: usize = 16;
 
+type Filter = ((u32, u32), Arc<[f32]>);
+
 fn cached_weights(input: u32, output: u32, step: f64, reach: f64, half: usize) -> Arc<[f32]> {
-    static CACHE: OnceLock<Mutex<Vec<((u32, u32), Arc<[f32]>)>>> = OnceLock::new();
+    static CACHE: OnceLock<Mutex<Vec<Filter>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(Vec::new()));
     if let Ok(entries) = cache.lock()
         && let Some((_, weights)) = entries.iter().find(|(rates, _)| *rates == (input, output))
@@ -16,13 +18,13 @@ fn cached_weights(input: u32, output: u32, step: f64, reach: f64, half: usize) -
     }
     let weights: Arc<[f32]> =
         taps(1 - half as isize, 2 * half, PHASES, 0.96 * (1.0 / step).min(1.0), reach, false).into();
-    if let Ok(mut entries) = cache.lock() {
-        if entries.iter().all(|(rates, _)| *rates != (input, output)) {
-            if entries.len() >= CACHED_FILTERS {
-                entries.remove(0);
-            }
-            entries.push(((input, output), Arc::clone(&weights)));
+    if let Ok(mut entries) = cache.lock()
+        && entries.iter().all(|(rates, _)| *rates != (input, output))
+    {
+        if entries.len() >= CACHED_FILTERS {
+            entries.remove(0);
         }
+        entries.push(((input, output), Arc::clone(&weights)));
     }
     weights
 }
@@ -45,11 +47,7 @@ impl Track {
         let step = ratio(input, output)?;
         let reach = 16.0 * step.max(1.0);
         let half = if input == output { 0 } else { reach.ceil() as usize };
-        let weights = if half == 0 {
-            Arc::from([])
-        } else {
-            cached_weights(input, output, step, reach, half)
-        };
+        let weights = if half == 0 { Arc::from([]) } else { cached_weights(input, output, step, reach, half) };
         Some(Self { input, output, source, channels, step, half, weights })
     }
 
