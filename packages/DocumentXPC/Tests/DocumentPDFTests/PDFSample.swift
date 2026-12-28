@@ -61,8 +61,9 @@ enum PDFSample {
 
 extension PDFDocument {
     func pixels(ofPage index: Int, width: Int, height: Int) -> [UInt8]? {
-        bgraPixels(ofPage: index, width: width, height: height).map { pixels in
-            stride(from: 0, to: pixels.count, by: 4).flatMap { [pixels[$0 + 2], pixels[$0 + 1], pixels[$0], pixels[$0 + 3]] }
-        }
+        guard let data = bgraPixels(ofPage: index, width: width, height: height) else { return nil }
+        var pixels = [UInt8](data)
+        for start in stride(from: 0, to: pixels.count, by: 4) { pixels.swapAt(start, start + 2) }
+        return pixels
     }
 }
