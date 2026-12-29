@@ -37,6 +37,7 @@ test "instructions preview preserves a whole grapheme at the trim boundary" {
 }
 
 test "the sticker of the agent plays once over the photo" {
+    scenario("blank-instructions")
     set(data: [
         "ready": true, "accessLevel": "full", "folderCount": 0, "chatList": false, "loaded": true,
         "routines": [], "groups": [], "animation": "frames:k:once:end=last",
