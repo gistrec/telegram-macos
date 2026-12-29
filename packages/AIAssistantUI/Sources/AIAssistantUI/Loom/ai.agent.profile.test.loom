@@ -37,13 +37,7 @@ test "instructions preview preserves a whole grapheme at the trim boundary" {
 }
 
 test "the sticker of the agent plays once over the photo" {
-    scenario("blank-instructions")
-    set(data: [
-        "ready": true, "accessLevel": "full", "folderCount": 0, "chatList": false, "loaded": true,
-        "routines": [], "groups": [], "animation": "frames:k:once:end=last",
-        "agent": ["id": 10, "name": "Fox", "role": "", "speed": "auto", "instructions": "",
-            "avatar": ["emoji": "👩🏽‍💻", "palette": 9, "shape": 3]],
-    ])
+    scenario("sticker")
     expect(element("avatar-animation").frame.width == 96 && element("avatar-animation").frame.height == 96)
     expect(sticker == "waits")
     handle("stickerPlayed", args: ["avatar-animation", "load"])
@@ -53,14 +47,7 @@ test "the sticker of the agent plays once over the photo" {
 }
 
 test "a sticker that can't be played leaves the photo as it is" {
-    scenario("blank-instructions")
-    expect(!element("avatar-animation").exists)
-    set(data: [
-        "ready": true, "accessLevel": "full", "folderCount": 0, "chatList": false, "loaded": true,
-        "routines": [], "groups": [], "animation": "frames:k:once:end=last",
-        "agent": ["id": 10, "name": "Fox", "role": "", "speed": "auto", "instructions": "",
-            "avatar": ["emoji": "👩🏽‍💻", "palette": 9, "shape": 3]],
-    ])
+    scenario("sticker")
     handle("stickerPlayed", args: ["avatar-animation", "failed"])
     expect(!element("avatar-animation").exists)
 }

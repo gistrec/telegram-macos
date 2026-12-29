@@ -124,9 +124,32 @@
           "loadError": "",
           "instructionsPrefix": "Be brief.",
           "routines": [
-            {"key": "r1", "kind": "schedule", "title": "Daily digest", "paused": false, "everyMinutes": 1440, "nextRun": 1798534800},
-            {"key": "r2", "kind": "hook", "title": "", "event": "mention_received", "chatCount": 2, "chatNames": ["Family", "Work"], "paused": true},
-            {"key": "r3", "kind": "watch", "title": "Deals", "paused": false}
+            {
+              "key": "r1",
+              "kind": "schedule",
+              "title": "Daily digest",
+              "paused": false,
+              "everyMinutes": 1440,
+              "nextRun": 1798534800
+            },
+            {
+              "key": "r2",
+              "kind": "hook",
+              "title": "",
+              "event": "mention_received",
+              "chatCount": 2,
+              "chatNames": [
+                "Family",
+                "Work"
+              ],
+              "paused": true
+            },
+            {
+              "key": "r3",
+              "kind": "watch",
+              "title": "Deals",
+              "paused": false
+            }
           ],
           "groups": []
         }
@@ -144,12 +167,82 @@
           "loaded": false,
           "loadError": "",
           "routines": [],
-          "groups": [{"id": 3, "name": "Crew", "avatar": {"emoji": "🧪", "palette": 2, "shape": 1}, "members": [10, 11, 12]}],
-          "agent": {"id": 10, "name": "Fox", "role": "", "speed": "fast", "instructions": "Answer in French.\nKeep it short.", "avatar": {"emoji": "🦊", "palette": 5, "shape": 3}}
+          "groups": [
+            {
+              "id": 3,
+              "name": "Crew",
+              "avatar": {
+                "emoji": "🧪",
+                "palette": 2,
+                "shape": 1
+              },
+              "members": [
+                10,
+                11,
+                12
+              ]
+            }
+          ],
+          "agent": {
+            "id": 10,
+            "name": "Fox",
+            "role": "",
+            "speed": "fast",
+            "instructions": "Answer in French.\nKeep it short.",
+            "avatar": {
+              "emoji": "🦊",
+              "palette": 5,
+              "shape": 3
+            }
+          }
         }
       },
       "width": 400,
       "height": 900
+    },
+    "sticker": {
+      "state": {
+        "data": {
+          "ready": true,
+          "accessLevel": "read",
+          "folderCount": 0,
+          "chatList": false,
+          "loaded": false,
+          "loadError": "",
+          "routines": [],
+          "groups": [
+            {
+              "id": 3,
+              "name": "Crew",
+              "avatar": {
+                "emoji": "🧪",
+                "palette": 2,
+                "shape": 1
+              },
+              "members": [
+                10,
+                11,
+                12
+              ]
+            }
+          ],
+          "agent": {
+            "id": 10,
+            "name": "Fox",
+            "role": "",
+            "speed": "fast",
+            "instructions": "Answer in French.\nKeep it short.",
+            "avatar": {
+              "emoji": "🦊",
+              "palette": 5,
+              "shape": 3
+            }
+          },
+          "animation": "frames:k:once:end=last"
+        }
+      },
+      "width": 520,
+      "height": 720
     }
   }
 }

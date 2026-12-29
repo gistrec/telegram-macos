@@ -44,8 +44,6 @@ scenario "one" {
 }
 
 scenario "mixed" {
-    width(300)
-    height(1600)
     height(1000)
     state(savedOrder: ["hooks", "unknown", "recents", "pinned", "hooks"])
     library("assistantSidebar.state", ["value": [
