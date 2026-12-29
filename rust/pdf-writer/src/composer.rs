@@ -1,6 +1,7 @@
 use crate::file::File;
 use crate::letters::{Fonts, Kind};
 use crate::numbers::{hex, list, number, whole};
+use crate::typeface::EmbeddedFont;
 use crate::{Alignment, Host, Layout, Run, Style};
 use telegram_characters::cluster_end;
 
@@ -217,14 +218,36 @@ impl<'c, 't, 'a, H: Host<'a>> Composer<'c, 't, 'a, H> {
         (self.total <= self.layout.maximum_bytes).then_some(())
     }
 
-    pub fn finish(mut self) -> Option<Vec<u8>> {
-        let mut references = Vec::new();
-        for (index, typeface) in self.fonts.typefaces.iter().enumerate().filter(|(_, face)| face.codes.len() > 1) {
-            references.push(format!("/F{} {} 0 R", index + 1, self.file.next()));
-            self.file.typeface(typeface, self.host)?;
+    pub fn pages(self) -> Pages {
+        let typefaces = self.fonts.typefaces.into_iter().enumerate();
+        let used = typefaces.filter(|(_, typeface)| typeface.codes.len() > 1);
+        Pages {
+            file: Some(self.file),
+            count: self.pages,
+            layout: *self.layout,
+            fonts: used.map(|(index, typeface)| (index + 1, typeface.embedded())).collect(),
         }
-        let (width, height) = (self.layout.width, self.layout.height);
-        let file = self.file.finish(self.pages, [width, height], &references.join(" "));
+    }
+}
+
+pub struct Pages {
+    file: Option<File>,
+    count: usize,
+    layout: Layout,
+    fonts: Vec<(usize, EmbeddedFont)>,
+}
+
+impl Pages {
+    pub fn finish<'a>(&mut self, host: &mut impl Host<'a>) -> Option<Vec<u8>> {
+        let programs: Vec<_> = self.fonts.iter().map(|(_, font)| font.program(host)).collect();
+        let programs = programs.into_iter().collect::<Option<Vec<_>>>()?;
+        let mut file = self.file.take()?;
+        let mut references = Vec::new();
+        for ((number, font), program) in self.fonts.iter().zip(programs) {
+            references.push(format!("/F{number} {} 0 R", file.next()));
+            file.font(font, &program, host);
+        }
+        let file = file.finish(self.count, [self.layout.width, self.layout.height], &references.join(" "));
         (file.len() <= self.layout.maximum_bytes).then_some(file)
     }
 }
