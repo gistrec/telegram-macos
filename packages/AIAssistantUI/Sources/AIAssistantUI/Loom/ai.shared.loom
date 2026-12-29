@@ -2,6 +2,13 @@ func aiMenuEntry(title, id, icon) = ["title": title, "id": id, "icon": icon]
 func aiMenuDanger(title, id, icon) = ["title": title, "id": id, "icon": icon, "destructive": true]
 func aiMenuSep() = ["separator": true]
 
+component AvatarSticker(id, frames, backdrop, side, stickerSide, plays) {
+    ZStack {
+        if plays { Image(backdrop).frame(width: side, height: side).cornerRadius(side / 2) }
+        Media(frames).frame(width: stickerSide, height: stickerSide).onChange { emit("stickerPlayed", id, newValue.event) }
+    }.frame(width: side, height: side).onDisappear { emit("stickerPlayed", id, "gone") }.id(id).accessibility(role: "none")
+}
+
 func aiAccessSummary(level, folders) {
     let scope = folders == 0 ? l10n("AIAssistant.SafetyController.AllChats") : l10n("AIAssistant.SafetyController.Folders_other", folders)
     return level == "full" ? scope : l10n(level == "ask" ? "AIAssistant.SafetyController.AskBeforeEveryChange" : "AIAssistant.SafetyController.ReadOnly") + " · " + scope

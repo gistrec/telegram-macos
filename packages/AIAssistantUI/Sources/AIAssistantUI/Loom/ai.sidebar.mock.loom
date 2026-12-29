@@ -64,7 +64,7 @@ scenario "mixed" {
             ["id": 2, "listed": nil, "temporary": true, "title": "Hidden", "unread": 0, "updated": 10],
             ["agent": 55, "id": 3, "listed": true, "title": "Listed", "unread": 0, "updated": 12],
             ["disposable": true, "id": 4, "listed": false, "title": "Unlisted", "unread": 0, "updated": 12],
-            ["busy": true, "group": 21, "groupAvatar": "group:5", "groupImage": "fixture-peer:21", "id": 5, "listed": nil, "preview": "آخر رسالة", "title": "مجموعة", "unread": 0, "updated": 11],
+            ["busy": true, "group": 21, "groupAvatar": ["frames": "frames:k:once:end=last", "backdrop": "agentAvatar:🦊:5:3:0"], "groupImage": "fixture-peer:21", "id": 5, "listed": nil, "preview": "آخر رسالة", "title": "مجموعة", "unread": 0, "updated": 11],
         ],
         "current": 5,
         "groupsSupported": true,

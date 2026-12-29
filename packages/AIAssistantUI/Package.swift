@@ -43,7 +43,6 @@ let deps: [(String, String)] = [
     ("ChatModeTypes", "../ChatModeTypes"),
     ("LocalAgent", "../../tools/agent-harness/Packages/LocalAgent"),
     ("LockdownMode", "../LockdownMode"),
-    ("InlineStickerLayer", "../InlineStickerLayer"),
     ("LoomTelegramAPI", "../LoomTelegramAPI"),
     ("LoomWidgets", "../LoomWidgets"),
     ("NeuralActivityViews", "../NeuralActivityViews"),

@@ -41,8 +41,7 @@ final class AIAssistantSidebarState {
     private let subscriptions = DisposableSet(), peers = MetaDisposable(), tasks = MetaDisposable(), agents = MetaDisposable()
     private let automations = MetaDisposable(), hookTitles = MetaDisposable(), stickers = MetaDisposable()
     private var requests: [String: MetaDisposable] = [:], requestedEmojis: Set<String> = [], resolvingEmojis: Set<String> = []
-    private var avatarFiles: [String: TelegramMediaFile] = [:], avatars: [String: LocalAgentAvatar] = [:], animating: Set<String> = []
-    private let animations = ValuePromise<Set<String>>(Set(), ignoreRepeated: true)
+    private var avatarFrames: [String: EmojiFrameRegistration] = [:]
     private var started = false
 
     init(host: AIAssistantSidebarHost, engine: TelegramEngine, animatedEmojies: @escaping (Set<String>) -> Signal<[String: StickerPackItem], NoError>) {
@@ -53,7 +52,7 @@ final class AIAssistantSidebarState {
 
     deinit {
         subscriptions.dispose(); peers.dispose(); tasks.dispose(); agents.dispose(); automations.dispose(); hookTitles.dispose(); stickers.dispose()
-        requests.values.forEach { $0.dispose() }
+        requests.values.forEach { $0.dispose() }; avatarFrames.values.forEach { $0.cancel() }
     }
 
     private func update(_ change: (inout AIAssistantSidebarSnapshot) -> Void) { change(&snapshot); snapshots.set(snapshot) }
@@ -61,15 +60,6 @@ final class AIAssistantSidebarState {
     func observeState(_ emit: @escaping (Value) -> Void) -> () -> Void {
         start()
         return snapshots.get().start(next: { [weak self] st in if let self { emit(self.record(st)) } }).dispose
-    }
-
-    func observeAnimating(_ emit: @escaping (Value) -> Void) -> () -> Void {
-        animations.get().start(next: { emit(.record(Dictionary(uniqueKeysWithValues: $0.map { ($0, .bool(true)) }))) }).dispose
-    }
-
-    func playAvatar(_ key: String) {
-        guard avatars[key] != nil, animating.insert(key).inserted else { return }
-        animations.set(animating)
     }
 
     private func start() {
@@ -146,17 +136,18 @@ final class AIAssistantSidebarState {
         stickers.set((animatedEmojies(missing) |> deliverOnMainQueue).start(next: { [weak self] st in
             guard let self else { return }
             self.resolvingEmojis = []; self.requestedEmojis.formUnion(missing)
-            for e in missing { self.avatarFiles[e] = aiFindSticker(e, in: st)?.file._parse() }
-            self.update { $0.animatedAvatars = Set(self.avatarFiles.keys) }
+            for e in missing { self.avatarFrames[e] = aiFindSticker(e, in: st).flatMap { EmojiFrames.register(file: $0.file._parse(), engine: self.engine) } }
+            self.update { $0.animatedAvatars = Set(self.avatarFrames.keys) }
         }))
     }
 
     private struct Conversation: Encodable {
         let id: Int32, title: String, updated: Int32, main: Bool, disposable: Bool, temporary: Bool, pinned: Bool
         let unread: Int, blank: Bool, busy: Bool, project: String?, listed: Bool?, agent: Int?, group: Int?
-        let peerImage: String?, agentImage: String?, groupImage: String?, groupAvatar: String?, preview: String?
+        let peerImage: String?, agentImage: String?, groupImage: String?, groupAvatar: Sticker?, preview: String?
     }
-    private struct Agent: Encodable { let id: Int, name: String, listed: Bool?, image: String?, avatar: String? }
+    private struct Sticker: Encodable { let frames: String, backdrop: String }
+    private struct Agent: Encodable { let id: Int, name: String, listed: Bool?, image: String?, avatar: Sticker? }
     private struct TaskRow: Encodable { let id: Int, title: String, status: String, seconds: Int }
     private struct Automation: Encodable { let id: Int, title: String, kind: String, everyMinutes: Int, paused: Bool, nextRun: Double? }
     private struct Hook: Encodable { let id: Int, title: String, event: String, paused: Bool, chatIds: [String] }
@@ -164,25 +155,16 @@ final class AIAssistantSidebarState {
     private func record(_ state: AIAssistantSidebarSnapshot) -> Value {
         guard let host else { return .null }
         host.images.update((Array(state.peers.values) + state.agentPeers.values + state.groupPeers.values).map { $0._asPeer() })
-        var rendered: [String: LocalAgentAvatar] = [:]
         let peerImg: (EnginePeer?) -> String? = { $0?.id.avatarName }
-        func avatar(_ key: String, _ peer: EnginePeer?, _ value: LocalAgentAvatar?) -> String? {
-            guard peer != nil, let value, state.animatedAvatars.contains(value.emoji) else { return nil }
-            rendered[key] = value; return key
+        func avatar(_ peer: EnginePeer?, _ value: LocalAgentAvatar?) -> Sticker? {
+            guard peer != nil, let value, let frames = avatarFrames[value.emoji] else { return nil }
+            return Sticker(frames: frames.source(.onceEnd), backdrop: AIAgentAvatarLoomImages.name(value, mode: 0))
         }
         let convs = state.conversations.map { c in
             let gp = state.groupPeers[c.id]
-            return Conversation(id: c.id, title: c.title, updated: c.updated, main: c.isMain, disposable: c.isDisposable, temporary: c.isTemporary, pinned: c.pinned, unread: c.unread, blank: state.blank.contains(c.id), busy: state.busy.contains(c.id), project: c.project, listed: c.chatList, agent: c.agent, group: c.group, peerImage: peerImg(c.peer.flatMap { state.peers[$0] }), agentImage: peerImg(c.agent.flatMap { state.agentPeers[$0] }), groupImage: peerImg(gp), groupAvatar: avatar("group:\(c.id)", gp, state.groupAvatars[c.id]), preview: c.preview)
+            return Conversation(id: c.id, title: c.title, updated: c.updated, main: c.isMain, disposable: c.isDisposable, temporary: c.isTemporary, pinned: c.pinned, unread: c.unread, blank: state.blank.contains(c.id), busy: state.busy.contains(c.id), project: c.project, listed: c.chatList, agent: c.agent, group: c.group, peerImage: peerImg(c.peer.flatMap { state.peers[$0] }), agentImage: peerImg(c.agent.flatMap { state.agentPeers[$0] }), groupImage: peerImg(gp), groupAvatar: avatar(gp, state.groupAvatars[c.id]), preview: c.preview)
         }
-        let ags = state.agents.map { Agent(id: $0.id, name: $0.name, listed: host.chats.store.conversation(agent: $0.id)?.chatList, image: peerImg(state.agentPeers[$0.id]), avatar: avatar("agent:\($0.id)", state.agentPeers[$0.id], $0.avatar)) }
-        avatars = rendered
-        var animMap: [String: (LocalAgentAvatar, TelegramMediaFile)] = [:]
-        for (k, av) in rendered { if let f = avatarFiles[av.emoji] { animMap[k] = (av, f) } }
-        host.animatedAvatars = animMap
-        host.onAvatarFinished = { [weak self] key in
-            guard let self, self.animating.remove(key) != nil else { return }
-            self.animations.set(self.animating)
-        }
+        let ags = state.agents.map { Agent(id: $0.id, name: $0.name, listed: host.chats.store.conversation(agent: $0.id)?.chatList, image: peerImg(state.agentPeers[$0.id]), avatar: avatar(state.agentPeers[$0.id], $0.avatar)) }
         return .record([
             "current": .int(Int(state.current)), "projects": .list(state.projects.map(Value.string)), "groupsSupported": .bool(state.groupsSupported), "now": .double(Date().timeIntervalSince1970),
             "conversations": (try? LoomValueEncoder.encode(convs)) ?? .list([]), "agents": (try? LoomValueEncoder.encode(ags)) ?? .list([]),
@@ -302,7 +284,6 @@ extension AIAssistantSidebarHost {
     func observe(_ requestRead: LoomReadRequest, _ call: LoomCall, _ backend: LoomAppDataAccountBackend, _ emit: @escaping (LoomAppDataUpdate) -> Void) -> (() -> Void)? {
         switch requestRead.fields {
         case .assistantSidebarState: return state(backend).observeState { emit(LoomAppDataUpdate($0)) }
-        case .assistantSidebarAnimating: return state(backend).observeAnimating { emit(LoomAppDataUpdate($0)) }
         case .assistantTabPresentation(let inputEnabled): return observeTab(presentation: true, active: inputEnabled, call: call) { emit(LoomAppDataUpdate($0)) }
         case .assistantTabOnStage(let inputEnabled): return observeTab(presentation: false, active: inputEnabled, call: call) { emit(LoomAppDataUpdate($0)) }
         default: return nil
@@ -311,7 +292,6 @@ extension AIAssistantSidebarHost {
 
     func perform(_ requestAction: LoomActionRequest, _ call: LoomCall, _ backend: LoomAppDataAccountBackend) -> Bool {
         switch requestAction.fields {
-        case .assistantSidebarPlayAvatar(let inputAvatar): state(backend).playAvatar(inputAvatar)
         case .assistantSidebarSaveLayout(let inputCollapsed, let inputOrder):
             AIAssistantSidebar.collapsedProjects = Set(inputCollapsed.compactMap(\.asString))
             AIAssistantSidebar.savedSectionOrder = inputOrder.compactMap(\.asString)

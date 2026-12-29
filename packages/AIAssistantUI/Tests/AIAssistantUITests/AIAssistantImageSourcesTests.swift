@@ -9,6 +9,7 @@ final class AIAssistantImageSourcesTests: XCTestCase {
         for (source, name, unclaimed) in [
             (DictatorArtwork.images(fallback: fallback), "dictator:artwork", "dictator:artwork.other"),
             (AIAssistantSidebarSymbols().imageSource(fallback: fallback), "sidebar:symbol:invalid", "sidebar:symbol"),
+            (AIAgentAvatarLoomImages.source(fallback: fallback), "agentAvatar:🦊:5:3:0", "agentAvatar"),
         ] {
             XCTAssertTrue(source.handles(name))
             XCTAssertFalse(source.handles(unclaimed))

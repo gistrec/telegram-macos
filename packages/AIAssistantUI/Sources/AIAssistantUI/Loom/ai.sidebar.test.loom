@@ -169,3 +169,16 @@ test "one-time tasks display only the time for the current local day" {
     expect(nextRunLabel(1796000000, 1795800000) == formatDate(1796000000, "shortDateTime"))
     expect(nextRunLabel(nil, 1796000000) == "")
 }
+
+test "the avatar of a row plays each time the pointer comes, one row apart from another" {
+    scenario("mixed")
+    expect(!element("sticker:groups:5").exists)
+    set(stickers: ["sticker:groups:5", "sticker:agents:55"])
+    expect(element("sticker:groups:5").frame.width == 18 && element("sticker:groups:5").frame.height == 18)
+    expect(!element("sticker:agents:55").exists)
+    handle("stickerPlayed", args: ["sticker:groups:5", "load"])
+    expect(state("playing") == ["sticker:groups:5"])
+    handle("stickerPlayed", args: ["sticker:groups:5", "end"])
+    expect(state("playing") == [] && state("stickers") == ["sticker:agents:55"])
+    expect(!element("sticker:groups:5").exists)
+}

@@ -34,15 +34,13 @@ state data = [
 ] from aiAgentProfile.state()
 state pickedRoutine = ["key": "", "title": "", "isHook": false]
 state reportedLoadError = false
+state sticker = "waits"
 
 func profileAgent() = data.agent ?? data
 
 func profileAvatar(avatar, mode) =
     avatar.emoji == nil ? (avatar ?? "") :
     "agentAvatar:\(avatar.emoji):\(avatar.palette):\(avatar.shape):\(mode)"
-
-func profileAnimation(avatar) = data.animationFile == nil ? (data.animation ?? "") :
-    "agentAvatarAnim:\(data.animationFile):\(avatar.emoji):\(avatar.palette):\(avatar.shape)"
 
 func speedTitle(speed) = speed == "fast"
     ? l10n("AIAgent.ProfileController.SpeedFast")
@@ -86,6 +84,7 @@ component GroupRow(group, detail) {
     }
 }
 
+on stickerPlayed(id, event) { sticker = event == "load" ? "plays" : "ended" }
 on change(name) {
     if name == "data" && !reportedLoadError {
         let message = assistantErrorText(data.loadError)
@@ -145,7 +144,7 @@ InfoColumn(bottom: 20, ready: data.ready, blocks: [
 ]) {
     slot custom(b) {
         let agent = profileAgent()
-        ProfileHeader(name: agent.name, role: agent.role, avatar: profileAvatar(agent.avatar, 1), animated: true, animation: profileAnimation(agent.avatar)) {
+        ProfileHeader(name: agent.name, role: agent.role, avatar: profileAvatar(agent.avatar, 1), animated: true, animation: sticker == "ended" ? "" : data.animation ?? "", backdrop: profileAvatar(agent.avatar, 0), plays: sticker == "plays") {
             ProfileAction(title: l10n("AIAgent.ProfileController.Message"), symbol: "bubble.left.fill").onTap { aiAgentProfile.message() }
             ProfileAction(title: l10n("AIAgent.ProfileController.Edit"), symbol: "pencil").onTap { aiAgentProfile.edit() }
             ProfileAction(title: l10n("AIAgent.ProfileController.More"), symbol: "ellipsis").tapOnPress().onTap {

@@ -36,46 +36,31 @@ test "instructions preview preserves a whole grapheme at the trim boundary" {
     expect(contains(element("instructions").text, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa👩🏽‍💻"))
 }
 
-test "profile animation follows the sticker throughout its full ID range" {
+test "the sticker of the agent plays once over the photo" {
     set(data: [
         "ready": true, "accessLevel": "full", "folderCount": 0, "chatList": false, "loaded": true,
-        "routines": [], "groups": [],
+        "routines": [], "groups": [], "animation": "frames:k:once:end=last",
         "agent": ["id": 10, "name": "Fox", "role": "", "speed": "auto", "instructions": "",
             "avatar": ["emoji": "👩🏽‍💻", "palette": 9, "shape": 3]],
-        "animationFile": "0",
     ])
     expect(element("avatar-animation").frame.width == 96 && element("avatar-animation").frame.height == 96)
+    expect(sticker == "waits")
+    handle("stickerPlayed", args: ["avatar-animation", "load"])
+    expect(sticker == "plays" && element("avatar-animation").exists)
+    handle("stickerPlayed", args: ["avatar-animation", "end"])
+    expect(sticker == "ended" && !element("avatar-animation").exists)
+}
+
+test "a sticker that can't be played leaves the photo as it is" {
+    scenario("blank-instructions")
+    expect(!element("avatar-animation").exists)
     set(data: [
         "ready": true, "accessLevel": "full", "folderCount": 0, "chatList": false, "loaded": true,
-        "routines": [], "groups": [],
+        "routines": [], "groups": [], "animation": "frames:k:once:end=last",
         "agent": ["id": 10, "name": "Fox", "role": "", "speed": "auto", "instructions": "",
             "avatar": ["emoji": "👩🏽‍💻", "palette": 9, "shape": 3]],
-        "animationFile": "-1",
     ])
-    expect(element("avatar-animation").frame.width == 96 && element("avatar-animation").frame.height == 96)
-    set(data: [
-        "ready": true, "accessLevel": "full", "folderCount": 0, "chatList": false, "loaded": true,
-        "routines": [], "groups": [],
-        "agent": ["id": 10, "name": "Fox", "role": "", "speed": "auto", "instructions": "",
-            "avatar": ["emoji": "👩🏽‍💻", "palette": 9, "shape": 3]],
-        "animationFile": "9223372036854775807",
-    ])
-    expect(element("avatar-animation").frame.width == 96 && element("avatar-animation").frame.height == 96)
-    set(data: [
-        "ready": true, "accessLevel": "full", "folderCount": 0, "chatList": false, "loaded": true,
-        "routines": [], "groups": [],
-        "agent": ["id": 10, "name": "Fox", "role": "", "speed": "auto", "instructions": "",
-            "avatar": ["emoji": "👩🏽‍💻", "palette": 9, "shape": 3]],
-        "animationFile": "-9223372036854775808",
-    ])
-    expect(element("avatar-animation").frame.width == 96 && element("avatar-animation").frame.height == 96)
-    set(data: [
-        "ready": true, "accessLevel": "full", "folderCount": 0, "chatList": false, "loaded": true,
-        "routines": [], "groups": [],
-        "agent": ["id": 10, "name": "Fox", "role": "", "speed": "auto", "instructions": "",
-            "avatar": ["emoji": "👩🏽‍💻", "palette": 9, "shape": 3]],
-        "animationFile": nil,
-    ])
+    handle("stickerPlayed", args: ["avatar-animation", "failed"])
     expect(!element("avatar-animation").exists)
 }
 

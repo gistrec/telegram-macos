@@ -28,7 +28,8 @@ state limit = 10
 state model = nil from assistantSidebar.state()
 state data = nil
 state hovered = ""
-state animating = [:] from assistantSidebar.animating()
+state stickers = []
+state playing = []
 state drag = nil
 state naming = nil
 state confirmation = nil
@@ -145,6 +146,10 @@ on sectionDrop(key, sample) {
     }
 }
 
+on stickerPlayed(id, event) {
+    playing = filter(playing, key => key != id) + (event == "load" ? [id] : [])
+    if event != "load" { stickers = filter(stickers, key => key != id) }
+}
 on newChat(project) {
     if !inTab { ui.done() }
     assistantSidebar.request("newChat", project)
@@ -234,11 +239,15 @@ component Chevron(open) {
 component SidebarRow(id, title, symbol, color = "text", selected = false, unread = 0, detail = "", busy = false, image = nil, avatar = nil, indent = 0, project = nil, removable = false, task = nil) {
     let glyph = image == nil ? assistantSidebar.symbol(symbol, 14, 20, color == "accent" ? "accent" : selected ? "text" : "grayIcon") : nil
     let isHovered = hovered == id
+    let sticker = "sticker:" + id
     RowSurface(active: selected, filled: isHovered, variant: .sidebar) {
         AssistantRowContent(title: title, color: color, glyph: glyph, image: image,
-            liveAvatar: image != nil && avatar != nil && animating[avatar] ? avatar : nil,
             selected: selected, unread: unread, detail: detail, busy: busy,
-            indent: indent, isProject: project != nil, hideDetail: removable && isHovered)
+            indent: indent, isProject: project != nil, hideDetail: removable && isHovered) {
+            if image != nil && avatar != nil && contains(stickers, sticker) {
+                AvatarSticker(id: sticker, frames: avatar.frames, backdrop: avatar.backdrop, side: 18, stickerSide: 12.5, plays: contains(playing, sticker))
+            }
+        }
         if project != nil {
             HStack(spacing: 0) {
                 HStack(spacing: 0) {
@@ -257,7 +266,7 @@ component SidebarRow(id, title, symbol, color = "text", selected = false, unread
         .onHover {
             if hovering {
                 hovered = id
-                if avatar != nil { assistantSidebar.playAvatar(avatar) }
+                if avatar != nil && !contains(stickers, sticker) { stickers = stickers + [sticker] }
             } else if hovered == id {
                 hovered = ""
             }

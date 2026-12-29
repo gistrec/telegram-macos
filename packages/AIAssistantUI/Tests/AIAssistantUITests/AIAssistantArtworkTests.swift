@@ -54,7 +54,7 @@ final class AIAssistantArtworkTests: XCTestCase {
             XCTAssertEqual(try loaded("agentAvatar:🦊:5:3:2", side: 96, scale: scale), profile)
             XCTAssertEqual(profile, try avatar("🦊", palette: 5, shape: 3, size: 96 * scale))
             XCTAssertNotEqual(try loaded("agentAvatar:🦊:6:3:1", side: 96, scale: scale), profile)
-            XCTAssertEqual(try loaded("agentAvatar:🦊:5:3:0", side: 96, scale: scale), try avatar("🦊", palette: 5, shape: 3, size: 96 * scale, drawsEmoji: false))
+            XCTAssertEqual(try loaded(AIAgentAvatarLoomImages.name(LocalAgentAvatar(emoji: "🦊", palette: 5, shape: 3), mode: 0), side: 96, scale: scale), try avatar("🦊", palette: 5, shape: 3, size: 96 * scale, drawsEmoji: false))
         }
         let png = try XCTUnwrap(AIAgentPeers.png(LocalAgentAvatar(emoji: "🦊", palette: 5, shape: 3)))
         let source = try XCTUnwrap(CGImageSourceCreateWithData(png as CFData, nil))

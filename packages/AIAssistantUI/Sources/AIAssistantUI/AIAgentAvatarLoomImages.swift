@@ -1,10 +1,17 @@
 import Foundation
 import LoomCore
 import InputDataUI
+import LocalAgent
 import LoomUI
 
 final class AIAgentAvatarLoomImages: LoomImageSource, LoomBoundLibrary {
     static let prefix = "agentAvatar:"
+
+    static func name(_ avatar: LocalAgentAvatar, mode: Int) -> String { "\(prefix)\(avatar.emoji):\(avatar.palette):\(avatar.shape):\(mode)" }
+
+    static func source(fallback: LoomImageSource?) -> LoomImageSource {
+        LoomChainedImageSource(.prefix(prefix), fallback: fallback) { AIAgentAvatarLoomImages().loadImage($0, size: $1, scale: $2, update: $4) }
+    }
 
     init() {}
     init(_ arguments: LoomScreenArguments) {}
