@@ -24,7 +24,7 @@ public enum OfflineAccountSeed {
         })
         let stress = StressChat.load(fixtures)
         let seed = Signal<Void, NoError> { subscriber in
-            OfflineAccountSeed.storeMedia(account: account, fixtures: fixtures, items: items + (stress == nil ? [] : StressChat.extras))
+            OfflineAccountSeed.storeMedia(account: account, fixtures: fixtures, items: items + giftItems + (stress == nil ? [] : StressChat.extras))
             subscriber.putNext(Void())
             subscriber.putCompletion()
             return EmptyDisposable
@@ -189,6 +189,7 @@ public enum OfflineAccountSeed {
         }
         populateGroup(transaction: transaction, timestamp: now)
         populateChannel(transaction: transaction, timestamp: now)
+        populateGifts(transaction: transaction, timestamp: now)
         if ProcessInfo.processInfo.environment["TG_OFFLINE_SEED_MESSAGES"] == "1" {
             populateMessageGroup(transaction: transaction, timestamp: now)
         }
