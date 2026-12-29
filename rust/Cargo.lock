@@ -985,6 +985,7 @@ dependencies = [
  "telegram-chart-columns",
  "telegram-chat-changes",
  "telegram-chat-position",
+ "telegram-clipboard-links",
  "telegram-clipboard-pictures",
  "telegram-currency-format",
  "telegram-document-records",

@@ -448,6 +448,9 @@ TELEGRAM_RUST_ANSWER(telegram_language_codes);
 TELEGRAM_RUST_ANSWER(telegram_sticker_key_paths);
 TELEGRAM_RUST_ANSWER(telegram_formula_font);
 TELEGRAM_RUST_ANSWER(telegram_formula_draw);
+TELEGRAM_RUST_ANSWER(telegram_clipboard_links_read);
+TELEGRAM_RUST_ANSWER(telegram_clipboard_links_write);
+TELEGRAM_RUST_ANSWER(telegram_clipboard_links_file);
 TelegramRustAnswer telegram_language_sentences(uint64_t id, const char *_Nonnull input, size_t count);
 uint32_t telegram_language_hypotheses(uint64_t id, const char *_Nonnull input, size_t count, void *_Nonnull output, size_t length);
 

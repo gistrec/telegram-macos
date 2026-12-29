@@ -7,6 +7,7 @@ mod call_pixels;
 mod chart_columns;
 mod chat_changes;
 mod chat_position;
+mod clipboard_links;
 mod clipboard_pictures;
 mod code_highlight;
 mod document_records;
@@ -162,6 +163,9 @@ loom_bridge::border! {
     answer telegram_jpeg_writer_open = jpeg_writer::writer_open;
     answer telegram_jpeg_writer_take = jpeg_writer::writer_take;
     answer telegram_clipboard_write_bitmap = clipboard_pictures::write_bitmap;
+    answer telegram_clipboard_links_read = clipboard_links::read;
+    answer telegram_clipboard_links_write = clipboard_links::write;
+    answer telegram_clipboard_links_file = clipboard_links::file;
     answer telegram_clipboard_read_unicode = windows_clipboard::read_unicode;
     answer telegram_clipboard_read_ansi = windows_clipboard::read_ansi;
     answer telegram_clipboard_write_html = windows_clipboard::write_html;

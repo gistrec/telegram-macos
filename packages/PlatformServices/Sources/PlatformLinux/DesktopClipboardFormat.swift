@@ -1,5 +1,6 @@
 import Foundation
 import PlatformServices
+import TelegramRust
 
 public struct DesktopClipboardContent: Equatable {
     public let format: String
@@ -20,44 +21,17 @@ struct DesktopClipboardLinks: Equatable {
 
 extension DesktopClipboardLinks {
     init(_ data: Data, format: String) {
-        if DesktopClipboardFormat.normalized(format) == Self.mozilla {
-            guard data.count.isMultiple(of: 2), let text = String(data: data, encoding: .utf16LittleEndian) else { return }
-            let lines = text.drop(while: { $0 == "\u{FEFF}" }).prefix { $0 != "\0" }
-                .split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\n" || $0 == "\r\n" })
-            for index in stride(from: 0, to: lines.count, by: 2) {
-                if let url = URL(string: String(lines[index])), Self.isWebURL(url) { web.append(url) }
-            }
-            return
-        }
-        for bytes in data.split(whereSeparator: { $0 == 10 || $0 == 13 }) {
-            guard let line = String(data: bytes, encoding: .utf8) else { continue }
-            let uri = line.trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: "\0")))
-            if let file = DesktopFileURI.fileURL(uri, isDirectory: uri.hasSuffix("/")) {
-                files.append(file)
-            } else if let url = URL(string: uri), Self.isWebURL(url) {
-                web.append(url)
-            }
-        }
+        let input = [UInt8](data), isPage = DesktopClipboardFormat.normalized(format) == Self.mozilla
+        let lists = telegram_clipboard_links_read(isPage ? 1 : 0, input, input.count).bytes?.split(separator: 0, omittingEmptySubsequences: false)
+            .map { $0.split(separator: 10).compactMap { URL(string: String(decoding: $0, as: UTF8.self)) } } ?? []
+        guard lists.count == 2 else { return }
+        (files, web) = (lists[0], lists[1])
     }
 
     var contents: [DesktopClipboardContent] {
-        let fileURIs = files.map(\.absoluteString)
-        let webURLs = files.isEmpty ? web : web.filter(Self.isWebURL)
-        let uris = fileURIs + webURLs.map(\.absoluteString)
-        guard !uris.isEmpty else { return [] }
-        var result = [DesktopClipboardContent(format: Self.uri, data: Data(uris.map { $0 + "\r\n" }.joined().utf8))]
-        if !fileURIs.isEmpty {
-            result.append(DesktopClipboardContent(format: Self.gnome, data: Data((["copy"] + fileURIs).joined(separator: "\n").utf8)))
-        }
-        if let url = webURLs.first, Self.isWebURL(url), let data = (url.absoluteString + "\n").data(using: .utf16LittleEndian) {
-            result.append(DesktopClipboardContent(format: Self.mozilla, data: data))
-        }
-        return result
-    }
-
-    private static func isWebURL(_ url: URL) -> Bool {
-        guard let scheme = url.scheme?.lowercased() else { return false }
-        return ["http", "https"].contains(scheme) && url.host?.isEmpty == false
+        let input = Array([files, web].map { $0.map(\.absoluteString).joined(separator: "\n") }.joined(separator: "\0").utf8)
+        let parts = telegram_clipboard_links_write(0, input, input.count).bytes?.split(separator: 0, maxSplits: 2, omittingEmptySubsequences: false) ?? []
+        return zip([Self.uri, Self.gnome, Self.mozilla], parts).filter { !$1.isEmpty }.map { DesktopClipboardContent(format: $0, data: Data($1)) }
     }
 }
 
