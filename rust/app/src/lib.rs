@@ -105,6 +105,7 @@ mod message_preview;
 mod notification_store;
 mod png_pixels;
 mod ico_pixels;
+mod pdf_writer;
 mod png_writer;
 mod quote_slices;
 mod selection_copy;
