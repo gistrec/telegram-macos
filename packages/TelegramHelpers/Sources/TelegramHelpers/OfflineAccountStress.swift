@@ -148,7 +148,7 @@ extension OfflineAccountSeed {
                 let pinned = plan.rows.prefix(count).lastIndex(where: { $0.pinned == true }).map { EngineMessage.Id(peerId: peer, namespace: Namespaces.Message.Cloud, id: Int32($0 + 1)) }
                 transaction.updatePeerCachedData(peerIds: [peer]) { _, previous in
                     (previous as? CachedChannelData ?? CachedChannelData()).withUpdatedPinnedMessageId(pinned)
-                        .withUpdatedLinkedDiscussionPeerId(.known(group ? peers[1] : peers[0])).withUpdatedViewForumAsMessages(.known(true))
+                        .withUpdatedLinkedDiscussionPeerId(.known(group ? peers[1] : peers[0])).withUpdatedViewForumAsMessages(.known(ProcessInfo.processInfo.environment["TG_OFFLINE_SEED_TOPICS"] != "1"))
                 }
                 let messages = (1 ... count).map { message(peer, number: $0, tick: 0) }
                 _ = transaction.addMessages(messages, location: .InOrder)
@@ -232,7 +232,7 @@ extension OfflineAccountSeed {
 
         func topicsAndStories(_ transaction: EngineTestTransaction) {
             for (i, title) in plan.content.topics.enumerated() {
-                let data = MessageHistoryThreadData(creationDate: epoch, isOwnedByMe: false, author: authors[i], info: .init(title: title, icon: nil, iconColor: 0x6fb9f0),
+                let data = MessageHistoryThreadData(creationDate: epoch, isOwnedByMe: false, author: authors[i], info: .init(title: title, icon: i == 0 ? 8_820_001 : nil, iconColor: 0x6fb9f0),
                     incomingUnreadCount: 0, isMarkedUnread: false, maxIncomingReadId: 0, maxKnownMessageId: Int32(count), maxOutgoingReadId: 0,
                     isClosed: false, isHidden: false, notificationSettings: .defaultSettings, isMessageFeeRemoved: false)
                 if let entry = EngineCodableEntry(data) {
