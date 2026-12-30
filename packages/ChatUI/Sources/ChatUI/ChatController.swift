@@ -559,34 +559,23 @@ public final class ChatController<Context: AccountContextProtocol>: LoomPageSess
             |> deliverOnMainQueue
             |> mapToSignal { [weak self] result -> Signal<LoomScreenController, FetchChannelReplyThreadMessageError> in
                 guard self != nil else { return .complete() }
-                return Self.threadPage(result, origin: mode.originId, focus: isChannelPost ? nil : ChatFocusTarget(messageId: mode.originId), in: context)
-            }
-            let delivered = resolved |> deliverOnMainQueue
-            let signal = modalProgress ? withLoomSpinner(delivered, progress: progress, window: context.window) : delivered
-
+                return Self.threadPage(result, asked: mode, focus: isChannelPost ? nil : ChatFocusTarget(messageId: mode.originId), in: context)
+            } |> deliverOnMainQueue
+            let signal = modalProgress ? withLoomSpinner(resolved, progress: progress, window: context.window) : resolved
             currentThreadId = mode.originId
 
-            let setThreadLoading: (EngineMessage.Id?) -> Void = { [weak self] messageId in
-                self?.mutateState { state in
-                    state.threadLoading = messageId
-                }
-            }
-            delay(0.2, closure: {
-                if currentThreadId == mode.originId {
-                    setThreadLoading(mode.originId)
-                }
-            })
+            let setThreadLoading: (EngineMessage.Id?) -> Void = { [weak self] id in self?.mutateState { $0.threadLoading = id } }
+            let finished = { currentThreadId = nil; setThreadLoading(nil) }
+            delay(0.2) { if currentThreadId == mode.originId { setThreadLoading(mode.originId) } }
 
             self?.run(.comments, signal.start(next: { [weak self] controller in
-                setThreadLoading(nil)
-                currentThreadId = nil
+                finished()
                 guard let self, let navigation = self.navigationController,
                       !isChannelPost || navigation.controller === self.page else { return }
                 ChatController.binding(controller)?.applyHiddenChatsCommentsFloor()
                 navigation.push(controller)
             }, error: { _ in
-                setThreadLoading(nil)
-                currentThreadId = nil
+                finished()
                 (isChannelPost ? MissingThread.post : .message).say(in: context.window)
             }))
         }
