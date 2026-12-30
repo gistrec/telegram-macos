@@ -51,7 +51,7 @@ let package = Package(
     ] + ["ColorPalette", "CurrencyFormat", "FoundationUtils", "ImageDecodeXPC", "InAppSettings", "Localization", "Loom", "Strings", "Svg", "TelegramIconsTheme", "TelegramMediaResources", "ThemeSettings"].map { .package(name: $0, path: "../" + $0) },
     targets: [
         .target(name: "TGUIKit", dependencies: [.product(name: "LoomUIShared", package: "Loom")]),
-        .target(name: "LoomSignalBridge", dependencies: [.product(name: "Colors", package: "Strings"), .product(name: "Strings", package: "Strings"), .product(name: "IdentifiedEquatable", package: "Strings"), .product(name: "LoomCoreShared", package: "Loom"), .product(name: "LoomUIShared", package: "Loom"), .product(name: "SwiftSignalKit", package: "SSignalKit")], exclude: ["Portable"]),
+        .target(name: "LoomSignalBridge", dependencies: [.product(name: "Colors", package: "Strings"), .product(name: "Strings", package: "Strings"), .product(name: "IdentifiedEquatable", package: "Strings"), .product(name: "LoomCoreShared", package: "Loom"), .product(name: "LoomUIShared", package: "Loom"), .product(name: "SwiftSignalKit", package: "SSignalKit"), .product(name: "ImageDecodeXPC", package: "ImageDecodeXPC", condition: .when(platforms: [.linux, .windows]))], exclude: ["Portable"]),
         .target(
             name: "SharedCoreExports",
             path: "Sources/SharedCoreExports",
@@ -111,8 +111,8 @@ if portableOnly {
         .target(
             name: "LoomSignalBridge",
             dependencies: ["LoomCore", "LoomNavigation", "LoomUI"].map { .product(name: $0, package: "Loom") } + ["Colors", "IdentifiedEquatable", "Strings"].map { .product(name: $0, package: "Strings") }
-                + [.product(name: "PlatformServices", package: "PlatformServices"), .product(name: "SwiftSignalKit", package: "TelegramEngine"), .product(name: "TelegramRust", package: "TelegramRust")] + pixels),
-        .testTarget(name: "LoomSignalBridgeTests", dependencies: ["LoomSignalBridge"] + ["LoomCompiler", "LoomCore", "LoomNavigation", "LoomUI"].map { .product(name: $0, package: "Loom") } + [.product(name: "PlatformServices", package: "PlatformServices"), .product(name: "PlatformTestSupport", package: "PlatformServices", condition: .when(platforms: [.linux, .windows]))]),
+                + [.product(name: "PlatformServices", package: "PlatformServices"), .product(name: "SwiftSignalKit", package: "TelegramEngine"), .product(name: "TelegramRust", package: "TelegramRust"), .product(name: "ImageDecodeXPC", package: "ImageDecodeXPC")] + pixels),
+        .testTarget(name: "LoomSignalBridgeTests", dependencies: ["LoomSignalBridge"] + ["LoomCompiler", "LoomCore", "LoomNavigation", "LoomUI"].map { .product(name: $0, package: "Loom") } + [.product(name: "ImageDecodeXPC", package: "ImageDecodeXPC"), .product(name: "PlatformServices", package: "PlatformServices"), .product(name: "PlatformTestSupport", package: "PlatformServices", condition: .when(platforms: [.linux, .windows]))]),
         .target(
             name: "SharedCore",
             dependencies: engineModules.map { .product(name: $0, package: "TelegramEngine") } + portableModules.map { .product(name: $0, package: $0) }
