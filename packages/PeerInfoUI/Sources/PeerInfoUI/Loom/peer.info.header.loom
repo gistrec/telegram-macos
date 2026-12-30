@@ -720,7 +720,10 @@ component HeaderAvatar(d, release = nil, morph = nil, light = nil) {
                         .accessibility(role: "none").id("peerHeader:avatar:video")
                 }
                 if d.topicIcon != nil {
-                    Media(d.topicIcon).frame(width: topic[2], height: topic[3]).margin(leading: topic[0], top: topic[1])
+                    ZStack {
+                        if startsWith(d.topicIcon, "frames:") { Media(d.topicIcon).frame(width: topic[2], height: topic[3]).id("peerHeader:avatar:topic:picture") }
+                        else { Image(d.topicIcon).frame(width: topic[2], height: topic[3]).id("peerHeader:avatar:topic:picture") }
+                    }.frame(width: topic[2], height: topic[3]).margin(leading: topic[0], top: topic[1])
                         .animation(duration: move, curve: "easeOut")
                         .pressScale(d.editing == true ? 1 : 1.03).pressOpacity(1).onTap { if d.editing != true { emit("headerAvatarTopic") } }
                         .accessibility(l10n("VoiceOver.Common.Emoji"), role: "button").id("peerHeader:avatar:topic")
