@@ -1,4 +1,5 @@
 import Foundation
+import ImageDecodeXPC
 import LoomCore
 import LoomNavigation
 import LoomUI
@@ -30,18 +31,20 @@ final class PortableSurface: LoomSizedLayer, SpriteSurface {
 
 final class RainPainter: TexturePainter {
     static let queue = DispatchQueue(label: "org.telegram.texture-effect", qos: .userInteractive)
-    private let rain: MatrixRain
+    private var rain: MatrixRain?
     let layer = SimpleLayer()
     let maxFps = 30.0
 
-    init(_ rain: MatrixRain) { self.rain = rain }
+    init(_ rain: MatrixRain?) { self.rain = rain }
 
-    convenience init?(vertex: String, fragment: String, images: [String]) {
-        let pictures = images.compactMap { name in
-            Bundle.main.url(forResource: name, withExtension: nil).flatMap { try? Data(contentsOf: $0) }.flatMap { LoomPictureBackends.current?.image(from: $0, size: nil, scale: 1) }
+    convenience init?(vertex: String, fragment: String, images: [String], decode: @escaping (Data) -> LoomPixelImage? = { isolatedCGImage(data: $0) }) {
+        let files = images.compactMap { Bundle.main.url(forResource: $0, withExtension: nil).flatMap { try? Data(contentsOf: $0) } }
+        guard vertex == "matrixVertex", fragment == "matrixFragment", images.count == 2, files.count == 2 else { return nil }
+        self.init(nil)
+        Self.queue.async { [weak self] in
+            let pictures = files.compactMap(decode)
+            if pictures.count == 2 { self?.rain = MatrixRain(symbols: pictures[0], noise: pictures[1]) }
         }
-        guard vertex == "matrixVertex", fragment == "matrixFragment", images.count == 2, pictures.count == 2, let rain = MatrixRain(symbols: pictures[0], noise: pictures[1]) else { return nil }
-        self.init(rain)
     }
 
     var isSeen: Bool {
@@ -50,8 +53,8 @@ final class RainPainter: TexturePainter {
     }
 
     func paint(_ frame: TextureEffectFrame, done: @escaping (Bool) -> Void) {
-        Self.queue.async { [weak self, rain] in
-            let image = rain.image(width: Int(frame.width), height: Int(frame.height), time: frame.time)
+        Self.queue.async { [weak self] in
+            let image = self?.rain?.image(width: Int(frame.width), height: Int(frame.height), time: frame.time)
             DispatchQueue.main.async {
                 image.map { self?.layer.contents = $0 }
                 done(image != nil)
