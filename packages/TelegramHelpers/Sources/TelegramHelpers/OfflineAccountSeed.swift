@@ -22,7 +22,7 @@ public enum OfflineAccountSeed {
         let stress = StressChat.load(fixtures)
         let engine = TelegramEngineUnauthorized(account: account)
         let seed = Signal<Void, NoError>.single(()) |> map {
-            OfflineAccountSeed.storeMedia(engine: engine, fixtures: fixtures, items: items + (stress.map { StressChat.extras + $0.photos } ?? faces))
+            OfflineAccountSeed.storeMedia(engine: engine, fixtures: fixtures, items: items + patternItems + (stress.map { StressChat.extras + $0.photos } ?? faces))
         } |> runOn(Queue.concurrentDefaultQueue())
         let populate: Signal<Void, NoError> = engine.debugSeedOfflineAccount { transaction, firstHoles in
             transaction.setState(AuthorizedAccountState(isTestingEnvironment: account.testingEnvironment, masterDatacenterId: 2, peerId: selfId, state: nil, invalidatedChannels: []))
@@ -174,6 +174,7 @@ public enum OfflineAccountSeed {
         }
         populateGroup(transaction: transaction, timestamp: now)
         populateChannel(transaction: transaction, timestamp: now)
+        populatePattern(transaction: transaction)
         let environment = ProcessInfo.processInfo.environment
         if environment["TG_OFFLINE_SEED_MESSAGES"] == "1" { populateMessageGroup(transaction: transaction, timestamp: now) }
         if environment["TG_OFFLINE_SEED_STORIES"] == "1" { populateStoryChats(transaction: transaction, timestamp: now) }
@@ -299,8 +300,9 @@ public enum OfflineAccountSeed {
     }
 
     static func channel(_ channelId: EnginePeer.Id, title: String, group: Bool, transaction: EngineTestTransaction, timestamp: Int32) {
+        let forum: TelegramChannelFlags = ProcessInfo.processInfo.environment["TG_OFFLINE_SEED_TOPICS"] == "tabs" ? [.isForum, .displayForumAsTabs] : [.isForum]
         let channel = TelegramChannel(id: channelId, accessHash: .personal(channelId.toInt64()), title: title, username: nil, photo: [], creationDate: timestamp - 7200, version: 0,
-                                      participationStatus: .member, info: group ? .group(TelegramChannelGroupInfo(flags: [])) : .broadcast(TelegramChannelBroadcastInfo(flags: [.hasDiscussionGroup])), flags: group ? [.isForum] : [],
+                                      participationStatus: .member, info: group ? .group(TelegramChannelGroupInfo(flags: [])) : .broadcast(TelegramChannelBroadcastInfo(flags: [.hasDiscussionGroup])), flags: group ? forum : [],
                                       restrictionInfo: nil, adminRights: nil, bannedRights: nil, defaultBannedRights: nil, usernames: [], storiesHidden: nil, nameColor: nil,
                                       backgroundEmojiId: nil, profileColor: nil, profileBackgroundEmojiId: nil, emojiStatus: nil, approximateBoostLevel: nil,
                                       subscriptionUntilDate: nil, verificationIconFileId: nil, sendPaidMessageStars: nil, linkedMonoforumId: nil)
