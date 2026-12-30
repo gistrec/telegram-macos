@@ -136,7 +136,7 @@ final class PeerInfoLoomPage: InteractionContentViewProtocol, HostedRowOwner {
         }
         var images: LoomImageSource
         if let context = account as? any AccountContextProtocol {
-            let avatars = LoomPeerAvatars.make(account: context.account, fallback: cardImages, placeholderFont: { size in .avatar(size.width == 36 ? 14 : 22) })
+            let avatars = LoomPeerAvatars.make(account: context.account, fallback: LoomPeerAvatars.topics(account: context.account, fallback: cardImages), placeholderFont: { size in .avatar(size.width == 36 ? 14 : 22) })
             sidebarMembers?.bind(avatars)
             cardAvatars = avatars
             images = avatars
