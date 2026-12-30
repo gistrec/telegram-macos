@@ -2,8 +2,9 @@ use crate::typeface::Typeface;
 use crate::{FontFile, Host};
 use open_type::Face;
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::RangeInclusive;
+use telegram_characters::cluster_end;
 
 const SHAPED_SCRIPTS: [RangeInclusive<char>; 14] = [
     '\u{590}'..='\u{8FF}',
@@ -26,6 +27,24 @@ const COMMON: usize = 0x590;
 pub fn needs_shaping(text: &str) -> bool {
     let is_shaped = |scalar: char| scalar >= '\u{590}' && SHAPED_SCRIPTS.iter().any(|script| script.contains(&scalar));
     !text.is_ascii() && text.chars().any(is_shaped)
+}
+
+pub fn composable_letters(text: &str) -> Vec<&str> {
+    let bytes = text.as_bytes();
+    let (mut known, mut letters, mut at) = (HashSet::new(), Vec::new(), 0);
+    while at < bytes.len() {
+        if bytes[at] < 0x80 && bytes.get(at + 1).is_none_or(|&next| next < 0x80) {
+            at += 1;
+            continue;
+        }
+        let end = cluster_end(text, at);
+        let letter = &text[at..end];
+        at = end;
+        if !letter.is_ascii() && known.insert(letter) {
+            letters.push(letter);
+        }
+    }
+    letters
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -76,7 +95,7 @@ pub struct Fonts<'t, 'a> {
     pub parts: Vec<(u16, f64)>,
     loaded: HashMap<usize, Option<usize>>,
     fallbacks: HashMap<(char, usize), Option<usize>>,
-    primaries: HashMap<usize, usize>,
+    primaries: HashMap<usize, Option<usize>>,
     letters: Vec<Letters<'t>>,
 }
 
@@ -94,18 +113,12 @@ impl<'t, 'a> Fonts<'t, 'a> {
 
     pub fn primary(&mut self, font: usize, host: &mut impl Host<'a>) -> Option<usize> {
         if let Some(&face) = self.primaries.get(&font) {
-            return Some(face);
+            return face;
         }
         let named = host.font_file(font).and_then(|file| self.load(file, host));
-        let face = match named {
-            Some(face) => face,
-            None => {
-                let file = host.plain_font_file(font)?;
-                self.load(file, host)?
-            }
-        };
+        let face = named.or_else(|| host.plain_font_file(font).and_then(|file| self.load(file, host)));
         self.primaries.insert(font, face);
-        Some(face)
+        face
     }
 
     fn load(&mut self, file: usize, host: &mut impl Host<'a>) -> Option<usize> {
@@ -113,7 +126,7 @@ impl<'t, 'a> Fonts<'t, 'a> {
             return known;
         }
         let typeface = host.open(file).and_then(|FontFile { bytes, face, is_slanted }| {
-            Face::faces(bytes).into_iter().nth(face).and_then(|face| Typeface::new(face, is_slanted))
+            Face::faces(bytes).into_iter().nth(face).and_then(|face| Typeface::new(&face, file, is_slanted))
         });
         let index = typeface.map(|typeface| {
             self.typefaces.push(typeface);

@@ -1,7 +1,9 @@
 use crate::file::File;
 use crate::letters::{Fonts, Kind};
 use crate::numbers::{hex, list, number, whole};
+use crate::typeface::EmbeddedFont;
 use crate::{Alignment, Host, Layout, Run, Style};
+use std::{iter::Peekable, vec::IntoIter};
 use telegram_characters::cluster_end;
 
 const TAB_STOP: f64 = 28.0;
@@ -73,7 +75,11 @@ impl<'c, 't, 'a, H: Host<'a>> Composer<'c, 't, 'a, H> {
             let cluster = &text[at..end];
             let first = cluster.chars().next()?;
             if index >= current.end {
-                let run = current.run + runs[current.run..].iter().position(|run| run.end > index)?;
+                let Some(next) = runs[current.run..].iter().position(|run| run.end > index) else {
+                    self.host.missing_run();
+                    return None;
+                };
+                let run = current.run + next;
                 current = Current { run, end: runs[run].end, face: None, style: runs[run].style.bounded() };
             }
             index += if is_alone { 1 } else { cluster.encode_utf16().count() };
@@ -93,6 +99,11 @@ impl<'c, 't, 'a, H: Host<'a>> Composer<'c, 't, 'a, H> {
     fn primary(&mut self, current: &mut Current) -> Option<usize> {
         if current.face.is_none() {
             current.face = self.fonts.primary(current.style.font, self.host);
+        }
+        if current.face.is_none() {
+            for run in &self.runs[current.run..] {
+                self.fonts.primary(run.style.font, self.host);
+            }
         }
         current.face
     }
@@ -217,14 +228,39 @@ impl<'c, 't, 'a, H: Host<'a>> Composer<'c, 't, 'a, H> {
         (self.total <= self.layout.maximum_bytes).then_some(())
     }
 
-    pub fn finish(mut self) -> Option<Vec<u8>> {
-        let mut references = Vec::new();
-        for (index, typeface) in self.fonts.typefaces.iter().enumerate().filter(|(_, face)| face.codes.len() > 1) {
-            references.push(format!("/F{} {} 0 R", index + 1, self.file.next()));
-            self.file.typeface(typeface, self.host)?;
+    pub fn pages(self) -> Pages {
+        let typefaces = self.fonts.typefaces.into_iter().enumerate();
+        let used = typefaces.filter(|(_, typeface)| typeface.codes.len() > 1);
+        let fonts: Vec<_> = used.map(|(index, typeface)| (index + 1, typeface.embedded())).collect();
+        Pages {
+            file: Some(self.file),
+            count: self.pages,
+            layout: *self.layout,
+            fonts: fonts.into_iter().peekable(),
+            references: Vec::new(),
         }
-        let (width, height) = (self.layout.width, self.layout.height);
-        let file = self.file.finish(self.pages, [width, height], &references.join(" "));
+    }
+}
+
+pub struct Pages {
+    file: Option<File>,
+    count: usize,
+    layout: Layout,
+    fonts: Peekable<IntoIter<(usize, EmbeddedFont)>>,
+    references: Vec<String>,
+}
+
+impl Pages {
+    pub fn finish<'a>(&mut self, host: &mut impl Host<'a>) -> Option<Vec<u8>> {
+        while let Some((number, font)) = self.fonts.peek() {
+            let program = font.program(host)?;
+            let file = self.file.as_mut()?;
+            self.references.push(format!("/F{number} {} 0 R", file.next()));
+            file.font(font, &program, host);
+            self.fonts.next();
+        }
+        let size = [self.layout.width, self.layout.height];
+        let file = self.file.take()?.finish(self.count, size, &self.references.join(" "));
         (file.len() <= self.layout.maximum_bytes).then_some(file)
     }
 }

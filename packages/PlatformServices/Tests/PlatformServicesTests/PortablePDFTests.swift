@@ -94,6 +94,28 @@ final class PortablePDFTests: FolderTestCase {
         XCTAssertNotNil(make(long, fonts, bytes: Int.max))
     }
 
+    #if !canImport(ObjectiveC)
+    func testATextOverTheLimitIsRefusedBeforeItIsRead() throws {
+        let fonts = PDFTestFonts(regular: try file(PDFTestFont(characters: "a")))
+        let long = PDFWatchedText(units: 4_000_001)
+        XCTAssertNil(make(long, fonts))
+        XCTAssertEqual(long.reads, 0)
+        let short = PDFWatchedText(units: 1)
+        XCTAssertNotNil(make(short, fonts))
+        XCTAssertGreaterThan(short.reads, 0)
+    }
+
+    func testStylesBehindThePageLimitAreNotRead() throws {
+        let fonts = PDFTestFonts(regular: try file(PDFTestFont(characters: "a")))
+        let refused = PDFWatchedText(units: 40_000, unitsPerStyle: 1)
+        XCTAssertNil(make(refused, fonts, pages: 1))
+        XCTAssertLessThan(refused.reads, 20_000)
+        let whole = PDFWatchedText(units: 40_000, unitsPerStyle: 1)
+        let pdf = try XCTUnwrap(make(whole, fonts))
+        XCTAssertEqual(text(pdf).components(separatedBy: " Tj ET").count - 1, 40_000)
+    }
+    #endif
+
     func testAWordWiderThanTheLineIsBrokenBetweenLetters() throws {
         let fonts = PDFTestFonts(regular: try file(PDFTestFont(characters: "a")))
         let pdf = try XCTUnwrap(make(NSAttributedString(string: String(repeating: "a", count: 100)), fonts, width: 172))
@@ -289,6 +311,35 @@ private struct SystemSeed {
         return state >> 33
     }
 }
+
+#if !canImport(ObjectiveC)
+private final class PDFWatchedText: NSAttributedString {
+    let units: Int
+    let unitsPerStyle: Int
+    private(set) var reads = 0
+
+    init(units: Int, unitsPerStyle: Int = .max) {
+        (self.units, self.unitsPerStyle) = (units, unitsPerStyle)
+        super.init(string: "")
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override var length: Int { units }
+
+    override var string: String {
+        reads += 1
+        return String(repeating: "a", count: units)
+    }
+
+    override func attributes(at location: Int, effectiveRange range: NSRangePointer?) -> [NSAttributedString.Key: Any] {
+        reads += 1
+        let start = location - location % unitsPerStyle
+        range?.pointee = NSRange(location: start, length: min(unitsPerStyle, units - start))
+        return [:]
+    }
+}
+#endif
 
 private struct PDFTestFonts: PlatformFonts {
     var regular: String?

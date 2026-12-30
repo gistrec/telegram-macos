@@ -1,7 +1,10 @@
 mod cases;
 
 use cases::{ALIGNMENTS, Case, LAYOUT, TestFont};
-use telegram_pdf_writer::{Layout, MAXIMUM_TEXT_UNITS, Run, Style, needs_shaping};
+use open_type::Face;
+use telegram_pdf_writer::{
+    FontFile, Host, Layout, MAXIMUM_TEXT_UNITS, Run, Style, composable_letters, document, lay_out, needs_shaping,
+};
 
 fn text_of(case: &Case) -> String {
     case.document().expect("a document").into_iter().map(char::from).collect()
@@ -175,4 +178,100 @@ fn runs_have_to_cover_the_text() {
     let mut short = case("ab");
     short.runs.clear();
     assert!(short.document().is_none());
+}
+
+#[test]
+fn every_letter_outside_ascii_is_listed_once() {
+    assert_eq!(composable_letters("a\r\nйe\u{301}й b\u{308}e\u{301}漢"), ["й", "e\u{301}", "b\u{308}", "漢"]);
+}
+
+struct Parts<'a> {
+    whole: &'a [u8],
+    without_glyphs: &'a [u8],
+    known: Vec<[usize; 3]>,
+    asked: Vec<[usize; 3]>,
+    replaced: Vec<usize>,
+    unanswered: Vec<usize>,
+}
+
+impl<'a> Host<'a> for Parts<'a> {
+    fn font_file(&mut self, font: usize) -> Option<usize> {
+        (font < 2).then_some(font)
+    }
+
+    fn plain_font_file(&mut self, font: usize) -> Option<usize> {
+        if !self.replaced.contains(&font) {
+            self.unanswered.push(font);
+            return None;
+        }
+        Some(0)
+    }
+
+    fn font_file_containing(&mut self, _: char, _: usize) -> Option<usize> {
+        None
+    }
+
+    fn open(&mut self, _: usize) -> Option<FontFile<'a>> {
+        Some(FontFile { bytes: self.without_glyphs, face: 0, is_slanted: false })
+    }
+
+    fn composed(&mut self, letter: &str) -> String {
+        letter.to_owned()
+    }
+
+    fn outline(&mut self, file: usize, start: usize, count: usize) -> Option<&'a [u8]> {
+        if !self.known.contains(&[file, start, count]) {
+            self.asked.push([file, start, count]);
+            return None;
+        }
+        Face::faces(self.whole).first()?.bytes(b"glyf", start, count)
+    }
+}
+
+impl<'a> Parts<'a> {
+    fn new(whole: &'a [u8], without_glyphs: &'a [u8]) -> Self {
+        let (known, asked, replaced, unanswered) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        Self { whole, without_glyphs, known, asked, replaced, unanswered }
+    }
+}
+
+#[test]
+fn one_layout_asks_for_all_fonts_to_replace() {
+    let font = TestFont::new("abcdef").bytes();
+    let runs: Vec<Run> = [0, 2, 3, 2, 1, 4]
+        .iter()
+        .enumerate()
+        .map(|(at, &font)| Run { end: at + 1, style: Style { font, ..Style::default() } })
+        .collect();
+    let mut host = Parts::new(&font, &font);
+    assert!(lay_out("abcdef", &runs, &LAYOUT, &mut host).is_none());
+    assert_eq!(host.unanswered, [2, 3, 4]);
+    host.replaced.append(&mut host.unanswered);
+    assert!(lay_out("abcdef", &runs, &LAYOUT, &mut host).is_some());
+    assert!(host.unanswered.is_empty());
+}
+
+#[test]
+fn glyphs_can_come_later_than_the_layout_and_go_after_their_font() {
+    let whole = TestFont { is_composite: true, ..TestFont::new("abcdefgh") }.bytes();
+    let mut without_glyphs = whole.clone();
+    let record = without_glyphs.windows(4).position(|tag| tag == b"glyf").expect("a table of glyphs");
+    without_glyphs[record + 8..record + 16].fill(0);
+    let runs = [0, 1].map(|font| Run { end: 2 + font * 2, style: Style { font, ..Style::default() } });
+    let mut host = Parts::new(&whole, &without_glyphs);
+    let mut pages = lay_out("chch", &runs, &LAYOUT, &mut host).expect("pages");
+    let mut rounds = Vec::new();
+    let file = loop {
+        if let Some(file) = pages.finish(&mut host) {
+            break file;
+        }
+        let file = host.asked[0][0];
+        assert!(host.asked.iter().all(|place| place[0] == file));
+        rounds.push((file, host.asked.len()));
+        host.known.retain(|place| place[0] == file);
+        host.known.append(&mut host.asked);
+    };
+    assert_eq!(rounds, [(0, 3), (0, 2), (1, 3), (1, 2)]);
+    host.without_glyphs = &whole;
+    assert_eq!(Some(file), document("chch", &runs, &LAYOUT, &mut host));
 }
