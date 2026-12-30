@@ -80,6 +80,7 @@ state headerOnlineMode = ""
 state onlineCounts = nil from peers.onlineCounts(headerOnlinePeer, headerOnlineMode)
 state headerGeometry = nil
 state headerCorners = nil
+state headerPattern = nil
 state headerDropping = false
 state photoHovered = false
 state headerDropAccepted = false
@@ -302,6 +303,8 @@ func pageHeaderGeometry(f) {
     return ["block": block, "frames": mediaFrames([...f.media, "w": block[2], "h": block[3], "top": block[1]])]
 }
 
+func pagePatternCenter(g) = g == nil ? nil : [g.block[0] + g.frames.avatar[0] + g.frames.avatar[2] / 2, g.block[1] + g.frames.avatar[1] + g.frames.avatar[3] / 2]
+
 func pageAvatarMoves(previous, frames, animated) = previous != nil && previous.area == frames.avatar && previous.frame == frames.photo
     ? previous.move == true : animated == true
 
@@ -357,6 +360,7 @@ on headerFacts(raw) {
     if f == nil {
         headerGeometry = nil
         headerCorners = nil
+        headerPattern = nil
         headerAvatar = nil
         topicBackdrop = nil
         headerPills = []
@@ -371,7 +375,8 @@ on headerFacts(raw) {
         let block = g.block
         let frames = g.frames
         let laid = block[2] > 0
-        headerCorners = headerCornersRecord([...f.corners, "x": block[0], "y": block[1], "w": block[2], "h": block[3],
+        headerPattern = headerPatternRecord(f.pattern, headerPattern)
+        headerCorners = headerCornersRecord([...f.corners, "pattern": headerPattern, "x": block[0], "y": block[1], "w": block[2], "h": block[3],
             "uniqueFrame": laid ? frames.unique : nil, "uniqueCenter": frames.uniqueCenter, "photo": frames.collapsed[2], "patternFrame": laid ? frames.pattern : nil])
         headerAvatar = pageHeaderAvatar(f.avatar, block, frames, pageAvatarMoves(headerAvatar, frames, f.corners.move))
         if laid {
@@ -991,7 +996,8 @@ component AccessibleInfoCard(row, ax, colored) {
 ZStack(alignment: .topLeading) {
     if profileBackdrop != nil {
         ZStack(alignment: .topLeading) {
-            ProfileViewportBackdrop(d: profileBackdrop, scroll: pageScroll, fade: profilePatternFade)
+            ProfileViewportBackdrop(d: profileBackdrop, scroll: pageScroll, fade: profilePatternFade,
+                                    rings: headerPattern.facts.covers == true ? headerPattern : nil, center: pagePatternCenter(headerGeometry))
         }.frame(width: profileBackdrop.viewportW, height: profileBackdrop.viewportH).clip()
     }
     ScrollView {
