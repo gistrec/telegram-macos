@@ -990,6 +990,11 @@ extension ChatHistoryMediaModeTests {
         XCTAssertTrue(chat.reach { chat.state.monoforumTopics.count == 2 })
         chat.update([forum([])])
         XCTAssertTrue(chat.reach(within: 2) { chat.state.monoforumTopics.isEmpty })
+        func named() -> inAppLink? { chat.history.list.compactMap { ($0 as? ChatCompactTextItem)?.chrome.header?.author.spans?.links.last?.value as? inAppLink }.last }
+        XCTAssertTrue(chat.reach(within: 2) { if case let .callback(topic, open, _)? = named(), topic.hasPrefix("Topic ") { open(topic); return true }; return false })
+        XCTAssertTrue(chat.reach { chat.presented?.chatLocation.threadId != nil && chat.presented?.chatInteraction.mode.isTopicMode == true })
+        chat.navigation.back(animated: false, checkHandler: false)
+        XCTAssertTrue(chat.presented === chat.chat && chat.chat.chatLocation.threadId == nil)
         chat.context.layout = .minimisize
         XCTAssertTrue(chat.reach(within: 2) { chat.state.monoforumTopics.count == 2 })
     }
