@@ -1,9 +1,11 @@
 #if !os(macOS)
 import Foundation
+import ImageDecodeXPC
 import LoomCompiler
 import LoomCore
 import LoomNavigation
 import LoomUI
+import PlatformServices
 @testable import LoomSignalBridge
 import XCTest
 
@@ -17,6 +19,7 @@ final class TextureEffectTests: XCTestCase {
     private static let noise = picture(32) { $0 * 73 + $1 * 151 + $0 * $1 * 7 + $2 * 60 }
 
     private func rain() throws -> MatrixRain { try XCTUnwrap(MatrixRain(symbols: Self.symbols, noise: Self.noise)) }
+    private func effect(_ vertex: String, _ fragment: String, _ images: [String]) -> LoomHostedLayer? { Hosts.current.textureEffect(vertex: vertex, fragment: fragment, images: images, opacity: 0.6) { _, _, _, _ in (24, 16, 0) } }
 
     private func compare(_ image: LoomPixelImage, with expected: String, file: StaticString = #filePath, line: UInt = #line) {
         let digits = Array(expected.filter { !$0.isWhitespace })
@@ -70,33 +73,41 @@ final class TextureEffectTests: XCTestCase {
     }
 
     func testTheHostRefusesAnUnknownEffect() {
-        let frame: (Double, Double, Double, Double) -> TextureEffectFrame? = { _, _, _, _ in nil }
-        XCTAssertNil(Hosts.current.textureEffect(vertex: "matrixVertex", fragment: "matrixFragment", images: ["missing.png", "missing.jpg"], opacity: 1, frame: frame))
-        XCTAssertNil(Hosts.current.textureEffect(vertex: "other", fragment: "other", images: [], opacity: 1, frame: frame))
-    }
-
-    private final class Pictures: LoomPictureBackend {
-        func image(of picture: LoomVectorPicture) -> LoomPixelImage? { nil }
-        func image(from data: Data, size: CGSize?, scale: CGFloat) -> LoomPixelImage? { data == Data("symbols".utf8) ? symbols : data == Data("noise".utf8) ? noise : nil }
+        XCTAssertNil(effect("matrixVertex", "matrixFragment", ["missing.png", "missing.jpg"]))
+        XCTAssertNil(effect("other", "other", []))
     }
 
     func testTheHostLoadsThePicturesOfTheApp() throws {
-        let folder = try XCTUnwrap(Bundle.main.resourceURL), names = ["rain-symbols.test", "rain-noise.test"]
-        for (name, content) in zip(names, ["symbols", "noise"]) { try Data(content.utf8).write(to: folder.appendingPathComponent(name)) }
-        let previous = LoomPictureBackends.current, pictures = Pictures()
-        LoomPictureBackends.current = pictures
-        defer {
-            LoomPictureBackends.current = previous
-            for name in names { try? FileManager.default.removeItem(at: folder.appendingPathComponent(name)) }
-        }
-        func effect(_ vertex: String, _ fragment: String, _ images: [String]) -> LoomHostedLayer? { Hosts.current.textureEffect(vertex: vertex, fragment: fragment, images: images, opacity: 0.6) { _, _, _, _ in nil } }
+        let folder = try XCTUnwrap(Bundle.main.resourceURL).appendingPathComponent("matrix"), names = ["chars.png", "random.jpg"]
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: #filePath + "/../../../../../Resources/premium/matrix").standardizedFileURL, to: folder)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var files = try names.map { try Data(contentsOf: folder.appendingPathComponent($0)) }
+        let client = ImageDecodeClient.shared, service = HeadlessIsolatedHelpers.service(.imageDecode, messageWork: { request, _ in
+            guard let source = ImageDecodeRequest(request.message)?.source, let index = files.firstIndex(of: source) else { return .failure(.unsupportedInput) }
+            let picture = [Self.symbols, Self.noise][index]
+            return .success(ImageDecodeReply(width: picture.width, height: picture.height).withPixels(Data(picture.pixels), width: picture.width, height: picture.height).message)
+        })
+        ImageDecodeClient.install(ImageDecodeClient(cachesResults: false) { service })
+        defer { ImageDecodeClient.install(client) }
         let layer = try XCTUnwrap(effect("matrixVertex", "matrixFragment", names))
         XCTAssertEqual((layer.mountLayer as? SimpleLayer)?.opacity, 0.6)
         XCTAssertTrue(layer.playsMedia)
+        compare(try XCTUnwrap(show(layer).layer.picture), with: Self.still)
         for (vertex, fragment) in [("matrixVertex", "other"), ("other", "matrixFragment")] { XCTAssertNil(effect(vertex, fragment, names)) }
         for images in [[names[0]], names + ["missing"]] { XCTAssertNil(effect("matrixVertex", "matrixFragment", images)) }
-        try Data("damaged".utf8).write(to: folder.appendingPathComponent(names[1]))
-        XCTAssertNil(effect("matrixVertex", "matrixFragment", names))
+        files.removeLast()
+        let empty: [LoomHostedLayer] = [TextureEffect(RainPainter(nil), opacity: 1) { _, _, _, _ in (24, 16, 0) }, try XCTUnwrap(effect("matrixVertex", "matrixFragment", names))]
+        for layer in empty { layer.setPlayable(true) }
+        XCTAssertFalse(wait(0.3) { empty.contains { ($0.mountLayer as? SimpleLayer)?.picture != nil } })
+    }
+
+    private func show(_ effect: LoomHostedLayer) throws -> (layer: SimpleLayer, window: LoomViewWindow, view: LoomView) {
+        let layer = try XCTUnwrap(effect.mountLayer as? SimpleLayer), window = LoomViewWindow(size: CGSize(width: 100, height: 100))
+        let view = LoomView(document: try LoomCompiler.compile("VStack { Media(\"rain\").frame(width: 12, height: 8) }"), frame: window.root.bounds, layers: { _ in effect }, trust: .app)
+        window.root.addSubview(view)
+        view.updateNow()
+        XCTAssertTrue(wait { layer.picture != nil })
+        return (layer, window, view)
     }
 
     private final class Clock {
@@ -109,13 +120,8 @@ final class TextureEffectTests: XCTestCase {
     }
 
     func testTheEffectPaintsWhileItIsSeen() throws {
-        let clock = Clock(), effect = TextureEffect(RainPainter(try rain()), opacity: 0.6) { clock.frame($0, $1, $2, $3) }
-        let layer = try XCTUnwrap(effect.nativeContent as? SimpleLayer)
-        let window = LoomViewWindow(size: CGSize(width: 100, height: 100))
-        let view = LoomView(document: try LoomCompiler.compile("VStack { Media(\"rain\").frame(width: 12, height: 8) }"), frame: window.root.bounds, layers: { _ in effect }, trust: .app)
-        window.root.addSubview(view)
-        view.updateNow()
-        XCTAssertTrue(wait { layer.picture != nil })
+        let clock = Clock(), effect = TextureEffect(RainPainter(try self.rain()), opacity: 0.6) { clock.frame($0, $1, $2, $3) }
+        let (layer, window, view) = try show(effect)
         compare(try XCTUnwrap(layer.picture), with: Self.still)
         XCTAssertEqual(layer.bounds.size, CGSize(width: 12, height: 8))
         XCTAssertEqual(layer.opacity, 0.6)
@@ -137,18 +143,14 @@ final class TextureEffectTests: XCTestCase {
         XCTAssertTrue(layer.picture === last)
 
         view.removeFromSuperview()
+        XCTAssertTrue(window.root.subviews.isEmpty)
         let left = clock.asked.count
         XCTAssertFalse(wait(0.3) { clock.asked.count > left })
     }
 
     func testAnEffectOutOfSightRests() throws {
-        let clock = Clock(), effect = TextureEffect(RainPainter(try rain()), opacity: 1) { clock.frame($0, $1, $2, $3) }
-        let layer = try XCTUnwrap(effect.nativeContent as? SimpleLayer)
-        let window = LoomViewWindow(size: CGSize(width: 100, height: 100))
-        let view = LoomView(document: try LoomCompiler.compile("VStack { Media(\"rain\").frame(width: 12, height: 8) }"), frame: window.root.bounds, layers: { _ in effect }, trust: .app)
-        window.root.addSubview(view)
-        view.updateNow()
-        XCTAssertTrue(wait { layer.picture != nil })
+        let clock = Clock(), effect = TextureEffect(RainPainter(try self.rain()), opacity: 1) { clock.frame($0, $1, $2, $3) }
+        let (layer, window, view) = try show(effect)
         let host = try XCTUnwrap(layer.hostView), place = host.frame
         func rests(_ name: String, _ hide: () -> Void, _ show: () -> Void) {
             hide()
@@ -165,7 +167,7 @@ final class TextureEffectTests: XCTestCase {
 
     func testOnlyANewSizeRepaintsAStillPicture() throws {
         var asked = 0
-        let effect = TextureEffect(RainPainter(try rain()), opacity: 1) { width, height, scale, _ in
+        let effect = TextureEffect(RainPainter(try self.rain()), opacity: 1) { width, height, scale, _ in
             asked += 1
             return (UInt32(width * scale), UInt32(height * scale), 0)
         }
@@ -194,7 +196,7 @@ final class TextureEffectTests: XCTestCase {
     }
 
     func testASlowFrameIsNotFollowedByAnother() throws {
-        let clock = Clock(), effect = TextureEffect(RainPainter(try rain()), opacity: 1) { clock.frame($0, $1, $2, $3) }
+        let clock = Clock(), effect = TextureEffect(RainPainter(try self.rain()), opacity: 1) { clock.frame($0, $1, $2, $3) }
         let layer = try XCTUnwrap(effect.nativeContent as? SimpleLayer)
         RainPainter.queue.suspend()
         effect.setPlayable(true)
@@ -209,7 +211,7 @@ final class TextureEffectTests: XCTestCase {
         let clock = Clock(), running = LoomScreenFrames.shared.isRunning
         weak var released: TextureEffect?
         do {
-            let effect = TextureEffect(RainPainter(try rain()), opacity: 1) { clock.frame($0, $1, $2, $3) }
+            let effect = TextureEffect(RainPainter(try self.rain()), opacity: 1) { clock.frame($0, $1, $2, $3) }
             released = effect
             effect.setPlayable(true)
             XCTAssertTrue(LoomScreenFrames.shared.isRunning)
@@ -218,10 +220,13 @@ final class TextureEffectTests: XCTestCase {
         XCTAssertEqual(LoomScreenFrames.shared.isRunning, running)
     }
 
-    private func wait(_ seconds: Double = 3, until done: () -> Bool) -> Bool {
+}
+
+extension XCTestCase {
+    @discardableResult func wait(_ seconds: Double = 5, until done: () throws -> Bool) rethrows -> Bool {
         let end = Date(timeIntervalSinceNow: seconds)
-        while !done(), Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
-        return done()
+        while try !done(), Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+        return try done()
     }
 }
 

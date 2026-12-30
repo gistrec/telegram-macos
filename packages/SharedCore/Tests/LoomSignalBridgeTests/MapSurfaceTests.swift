@@ -63,11 +63,6 @@ final class MapSurfaceTests: XCTestCase {
 
     private func longitude(_ map: PlatformPreviewMap, _ x: CGFloat, _ y: CGFloat) throws -> Double { try XCTUnwrap(map.coordinate(at: CGPoint(x: x, y: y))).longitude }
 
-    private func wait(until isReady: () throws -> Bool) rethrows {
-        let limit = Date(timeIntervalSinceNow: 5)
-        while try !isReady(), Date() < limit { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
-    }
-
     private func send(_ kind: PlatformEventKind, _ x: CGFloat, _ y: CGFloat, scroll: CGFloat = 0) {
         window.sendEvent(DesktopInputEvent(typeMask: kind.mask, kind: kind, hostWindow: window, clickCount: 1, scrollingDeltaY: scroll, location: CGPoint(x: x, y: y)))
     }
