@@ -1,9 +1,11 @@
 #if !os(macOS)
 import Foundation
+import ImageDecodeXPC
 import LoomCompiler
 import LoomCore
 import LoomNavigation
 import LoomUI
+import PlatformServices
 @testable import LoomSignalBridge
 import XCTest
 
@@ -69,34 +71,31 @@ final class TextureEffectTests: XCTestCase {
         for time in [Float.nan, .infinity, -.infinity, 1e30] { XCTAssertNil(rain.image(width: 4, height: 4, time: time)) }
     }
 
-    func testTheHostRefusesAnUnknownEffect() {
-        let frame: (Double, Double, Double, Double) -> TextureEffectFrame? = { _, _, _, _ in nil }
-        XCTAssertNil(Hosts.current.textureEffect(vertex: "matrixVertex", fragment: "matrixFragment", images: ["missing.png", "missing.jpg"], opacity: 1, frame: frame))
-        XCTAssertNil(Hosts.current.textureEffect(vertex: "other", fragment: "other", images: [], opacity: 1, frame: frame))
-    }
-
-    private final class Pictures: LoomPictureBackend {
-        func image(of picture: LoomVectorPicture) -> LoomPixelImage? { nil }
-        func image(from data: Data, size: CGSize?, scale: CGFloat) -> LoomPixelImage? { data == Data("symbols".utf8) ? symbols : data == Data("noise".utf8) ? noise : nil }
-    }
-
     func testTheHostLoadsThePicturesOfTheApp() throws {
-        let folder = try XCTUnwrap(Bundle.main.resourceURL), names = ["rain-symbols.test", "rain-noise.test"]
-        for (name, content) in zip(names, ["symbols", "noise"]) { try Data(content.utf8).write(to: folder.appendingPathComponent(name)) }
-        let previous = LoomPictureBackends.current, pictures = Pictures()
-        LoomPictureBackends.current = pictures
-        defer {
-            LoomPictureBackends.current = previous
-            for name in names { try? FileManager.default.removeItem(at: folder.appendingPathComponent(name)) }
-        }
-        func effect(_ vertex: String, _ fragment: String, _ images: [String]) -> LoomHostedLayer? { Hosts.current.textureEffect(vertex: vertex, fragment: fragment, images: images, opacity: 0.6) { _, _, _, _ in nil } }
+        let folder = try XCTUnwrap(Bundle.main.resourceURL).appendingPathComponent("matrix"), names = ["chars.png", "random.jpg"]
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: #filePath + "/../../../../../Resources/premium/matrix").standardizedFileURL, to: folder)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var files = try names.map { try Data(contentsOf: folder.appendingPathComponent($0)) }
+        let client = ImageDecodeClient.shared, service = HeadlessIsolatedHelpers.service(.imageDecode, messageWork: { request, _ in
+            guard let source = ImageDecodeRequest(request.message)?.source, let index = files.firstIndex(of: source) else { return .failure(.unsupportedInput) }
+            let picture = [Self.symbols, Self.noise][index]
+            return .success(ImageDecodeReply(width: picture.width, height: picture.height).withPixels(Data(picture.pixels), width: picture.width, height: picture.height).message)
+        })
+        ImageDecodeClient.install(ImageDecodeClient(cachesResults: false) { service })
+        defer { ImageDecodeClient.install(client) }
+        func effect(_ vertex: String, _ fragment: String, _ images: [String]) -> LoomHostedLayer? { Hosts.current.textureEffect(vertex: vertex, fragment: fragment, images: images, opacity: 0.6) { _, _, _, _ in (24, 16, 0) } }
         let layer = try XCTUnwrap(effect("matrixVertex", "matrixFragment", names))
         XCTAssertEqual((layer.mountLayer as? SimpleLayer)?.opacity, 0.6)
         XCTAssertTrue(layer.playsMedia)
-        for (vertex, fragment) in [("matrixVertex", "other"), ("other", "matrixFragment")] { XCTAssertNil(effect(vertex, fragment, names)) }
-        for images in [[names[0]], names + ["missing"]] { XCTAssertNil(effect("matrixVertex", "matrixFragment", images)) }
-        try Data("damaged".utf8).write(to: folder.appendingPathComponent(names[1]))
-        XCTAssertNil(effect("matrixVertex", "matrixFragment", names))
+        layer.setPlayable(true)
+        XCTAssertTrue(wait { (layer.mountLayer as? SimpleLayer)?.picture != nil })
+        compare(try XCTUnwrap((layer.mountLayer as? SimpleLayer)?.picture), with: Self.still)
+        for (vertex, fragment, images) in [("matrixVertex", "other", names), ("other", "matrixFragment", names), ("other", "other", []), ("matrixVertex", "matrixFragment", [names[0]]), ("matrixVertex", "matrixFragment", names + ["missing"]), ("matrixVertex", "matrixFragment", ["missing.png", "missing.jpg"])] { XCTAssertNil(effect(vertex, fragment, images)) }
+        files.removeLast()
+        let waiting = TextureEffect(RainPainter(nil), opacity: 1) { _, _, _, _ in (24, 16, 0) }
+        let empty: [LoomHostedLayer] = [waiting, try XCTUnwrap(effect("matrixVertex", "matrixFragment", names))]
+        for layer in empty { layer.setPlayable(true) }
+        XCTAssertFalse(wait(0.3) { empty.contains { ($0.mountLayer as? SimpleLayer)?.picture != nil } })
     }
 
     private final class Clock {
@@ -218,10 +217,13 @@ final class TextureEffectTests: XCTestCase {
         XCTAssertEqual(LoomScreenFrames.shared.isRunning, running)
     }
 
-    private func wait(_ seconds: Double = 3, until done: () -> Bool) -> Bool {
+}
+
+extension XCTestCase {
+    @discardableResult func wait(_ seconds: Double = 5, until done: () throws -> Bool) rethrows -> Bool {
         let end = Date(timeIntervalSinceNow: seconds)
-        while !done(), Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
-        return done()
+        while try !done(), Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+        return try done()
     }
 }
 
