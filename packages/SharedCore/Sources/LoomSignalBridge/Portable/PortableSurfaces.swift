@@ -41,7 +41,7 @@ final class RainPainter: TexturePainter {
     convenience init?(vertex: String, fragment: String, images: [String]) {
         let files = images.compactMap { name in Bundle.main.resourceURL.flatMap { try? Data(contentsOf: $0.appendingPathComponent("matrix/\(name)")) } }
         guard vertex == "matrixVertex", fragment == "matrixFragment", images.count == 2, files.count == 2 else { return nil }
-        self.init(isolatedCGImage(data: files[0]).flatMap { symbols in isolatedCGImage(data: files[1]).flatMap { MatrixRain(symbols: symbols, noise: $0) } })
+        self.init(nil)
     }
 
     var isSeen: Bool {
