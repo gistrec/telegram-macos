@@ -693,6 +693,20 @@ test "The expanded photo grows out of the avatar over its blurred backdrop and s
     expect(!element("peerHeader:expandedPhoto").exists)
 }
 
+test "The icon of a topic, moving or drawn, is part of the page, and a click asks for its pack unless the profile is edited" {
+    set(rows: [["id": 1, "media": "peerinfo-row:1", "height": 320]], header: ["media": "peerinfo-row:1", "height": 320, "width": 400, "blockWidth": 380, "scale": 2, "top": 8, "profile": true], headerAvatar: ["x": 140, "y": 20, "w": 120, "h": 120, "scale": 1, "ring": nil, "photo": ["size": 120, "radius": 60], "live": nil, "peer": "42", "frame": [3, 3, 114, 114], "videoFrame": [3, 3, 114, 114], "topicFrame": [30, 30, 60, 60], "video": nil, "topicIcon": "frames:k:loop", "forum": true, "topic": true, "expandedImage": false, "stories": false, "largeImage": false, "title": "Orbit", "editing": false, "edit": false, "canEditGroupInfo": false, "move": false])
+    expect(element("peerHeader:avatar:topic:picture").frame.width == 60 && element("peerHeader:avatar:topic:picture").frame.height == 60 && !element("peerHeader:avatar:topic:drawn").exists)
+    tap("peerHeader:avatar:topic")
+    expectEvent("headerAvatarTopic", count: 1)
+    set(headerAvatar: ["x": 140, "y": 20, "w": 120, "h": 120, "scale": 1, "ring": nil, "photo": ["size": 120, "radius": 60], "live": nil, "peer": "42", "frame": [3, 3, 114, 114], "videoFrame": [3, 3, 114, 114], "topicFrame": [30, 30, 60, 60], "video": nil, "topicIcon": "topic:0:7322096:false:Orbit", "forum": true, "topic": true, "expandedImage": false, "stories": false, "largeImage": false, "title": "Orbit", "editing": false, "edit": false, "canEditGroupInfo": false, "move": false])
+    expect(element("peerHeader:avatar:topic:drawn").frame.width == 60 && element("peerHeader:avatar:topic:drawn").frame.height == 60 && !element("peerHeader:avatar:topic:picture").exists)
+    tap("peerHeader:avatar:topic")
+    expectEvent("headerAvatarTopic", count: 2)
+    set(headerAvatar: ["x": 140, "y": 20, "w": 120, "h": 120, "scale": 1, "ring": nil, "photo": ["size": 120, "radius": 60], "live": nil, "peer": "42", "frame": [3, 3, 114, 114], "videoFrame": [3, 3, 114, 114], "topicFrame": [30, 30, 60, 60], "video": nil, "topicIcon": "topic:0:7322096:false:Orbit", "forum": true, "topic": true, "expandedImage": false, "stories": false, "largeImage": false, "title": "Orbit", "editing": true, "edit": false, "canEditGroupInfo": false, "move": false])
+    tap("peerHeader:avatar:topic")
+    expectEvent("headerAvatarTopic", count: 2)
+}
+
 test "A click opens stories first, else the photo gallery, never from a topic, and the menu exists only with stories" {
     expect(headerAvatarTap([...["x": 140, "y": 20, "w": 120, "h": 120, "scale": 1, "ring": ["ring": 120, "story": nil], "photo": ["size": 120, "radius": 60], "live": nil, "peer": "42", "frame": [3, 3, 114, 114], "videoFrame": [3, 3, 114, 114], "topicFrame": [30, 30, 60, 60], "video": nil, "topicIcon": nil, "forum": false, "topic": false, "expandedImage": false, "stories": false, "largeImage": true, "title": "Ada", "editing": false, "edit": false, "canEditGroupInfo": true, "move": false], "stories": true, "largeImage": false]) == "story")
     expect(headerAvatarTap(["x": 140, "y": 20, "w": 120, "h": 120, "scale": 1, "ring": ["ring": 120, "story": nil], "photo": ["size": 120, "radius": 60], "live": nil, "peer": "42", "frame": [3, 3, 114, 114], "videoFrame": [3, 3, 114, 114], "topicFrame": [30, 30, 60, 60], "video": nil, "topicIcon": nil, "forum": false, "topic": false, "expandedImage": false, "stories": false, "largeImage": true, "title": "Ada", "editing": false, "edit": false, "canEditGroupInfo": true, "move": false]) == "gallery")

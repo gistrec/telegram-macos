@@ -287,9 +287,9 @@ final class PeerInfoEntryTests: XCTestCase {
         }
     }
 
-    private func threadData(author: EnginePeer.Id) -> EngineMessageHistoryThreadData {
+    private func threadData(author: EnginePeer.Id, icon: Int64? = nil) -> EngineMessageHistoryThreadData {
         EngineMessageHistoryThreadData(
-            creationDate: 100, isOwnedByMe: false, author: author, info: .init(title: "Topic", icon: nil, iconColor: 0x6FB9F0),
+            creationDate: 100, isOwnedByMe: false, author: author, info: .init(title: "Topic", icon: icon, iconColor: 0x6FB9F0),
             incomingUnreadCount: 0, isMarkedUnread: false, maxIncomingReadId: 0, maxKnownMessageId: 0, maxOutgoingReadId: 0,
             isClosed: false, isHidden: false, notificationSettings: .defaultSettings, isMessageFeeRemoved: false
         )
@@ -299,6 +299,18 @@ final class PeerInfoEntryTests: XCTestCase {
         entries.compactMap { entry -> String? in
             entry.rows.isEmpty && entry.editField == nil && !["info", "header", "gap", "media", "widget"].contains(entry.placement.key) ? "\(entry.placement.key):\(entry.stableId)" : nil
         }
+    }
+
+    func testTheIconOfATopicIsAPictureOfThePageWithTheKeyOfItsFrames() throws {
+        FrameSource.install(NamedFrames())
+        defer { FrameSource.install(nil) }
+        let page = testPage(), account = try OfflineAccount.open(at: temporaryFolder().path).account, forum = testChannel(id: 8, flags: .isForum)
+        try read(account.postbox.transaction { $0.updatePeersInternal([forum]) { _, u in u } })
+        let arguments = TopicInfoArguments(context: EntryTestContext(account: account), peerId: forum.id, state: TopicInfoState(threadId: 42), pushViewController: { _ in }, pullNavigation: { nil }, mediaController: { nil })
+        let entries = topicInfoEntries(view: try peerView(account.postbox, forum.id), threadData: threadData(author: forum.id, icon: 7), threadPeer: nil, arguments: arguments, mediaTabsData: PeerMediaTabsData(collections: [], loaded: true))
+        page.peerInfoMerge(peerInfoInsert([try XCTUnwrap(entries.first { $0.placement.key == "header" }).item(NSMakeSize(400, 600))]))
+        page.screen?.loomView?.updateNow()
+        XCTAssertEqual(page.screen?.loomView?.element(id: "peerHeader:avatar:topic:picture")?.style.image, "frames:emoji/7:loop")
     }
 
     func testAnOpenPhotoKeepsTheNameOverItThroughLaterLayoutPasses() throws {
@@ -350,4 +362,13 @@ final class PeerInfoEntryTests: XCTestCase {
         wait(for: [ready], timeout: 5)
         return try XCTUnwrap(value)
     }
+}
+
+private final class NamedFrames: FrameSourceProviding {
+    func register(_ descriptor: FrameSourceDescriptor, load _: @escaping FrameSourceLoader) -> FrameSourceRegistration? { .init(key: descriptor.contentId) {} }
+    func resolve(_: String, _: @escaping (String) -> FrameSourceResolved?) {}
+    func open(_: String) {}
+    func frames(_: UInt64, key _: String, first _: Int, count _: Int, step _: Int, width _: Int32, height _: Int32) {}
+    func close(_: String) {}
+    func attach(_: FrameSourceSink?) {}
 }
