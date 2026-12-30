@@ -57,8 +57,8 @@ impl<'a> Reader<'a> {
             background: (flags & 2 != 0).then_some(background),
             is_underlined: flags & 4 != 0,
             is_struck: flags & 8 != 0,
-            rise: self.real()?,
             kern: self.real()?,
+            rise: self.real()?,
             alignment: match flags >> 4 {
                 0 => Alignment::Leading,
                 1 => Alignment::Center,
