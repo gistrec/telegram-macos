@@ -250,7 +250,7 @@ public final class ChatPeerMenuItem: LoomMenuHostLiveItem {
 
     static func avatars(_ account: Account) -> any LoomPeerAvatarSource {
         if let shared, sharedAccount === account { return shared }
-        let source = LoomPeerAvatars.make(account: account, fallback: ChatTopicImages(account: account), placeholderFont: { _ in .avatar(13) })
+        let source = LoomPeerAvatars.make(account: account, fallback: LoomPeerAvatars.topics(account: account), placeholderFont: { _ in .avatar(13) })
         (shared, sharedAccount) = (source, account)
         return source
     }
@@ -457,7 +457,7 @@ public final class ChatPeerMenuItem: LoomMenuHostLiveItem {
             guard let data = item.threadData else { return nil }
             let allowed = message.map { peer.accepts($0, isThreadMode: true, threadData: data) } ?? peer.canSendMessage(true, threadData: data)
             let thread: Int64? = if case let .forum(id) = item.id { id } else { nil }
-            return .init(id: thread, name: data.info.title, icon: ChatTopicImages.name(data.info, general: thread == 1), allowed: allowed, general: thread == 1, hidden: data.isHidden,
+            return .init(id: thread, name: data.info.title, icon: LoomPeerAvatars.topicName(data.info, general: thread == 1), allowed: allowed, general: thread == 1, hidden: data.isHidden,
                          peer: threadPeer(item).map { .init(id: $0.id.toInt64(), name: $0.displayTitle) })
         }
         facts.forward?.pending = false

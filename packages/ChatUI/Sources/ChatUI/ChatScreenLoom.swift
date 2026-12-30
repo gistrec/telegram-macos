@@ -37,7 +37,7 @@ final class ChatScreenLoomHost {
             LoomUIContext(theme: chatTheme.colors.isDark ? .dark : .light, localize: _NSLocalizedString)
         }
         let wallpaper = ChatScreenWallpaper.make(.plain, background: chatTheme.colors.background, isDark: chatTheme.colors.isDark, pattern: { _ in "" })
-        let avatars = LoomPeerAvatars.make(account: context.account, fallback: ChatTopicImages(account: context.account, fallback: wallpapers), placeholderFont: { _ in .avatar(13) })
+        let avatars = LoomPeerAvatars.make(account: context.account, fallback: LoomPeerAvatars.topics(account: context.account, fallback: wallpapers), placeholderFont: { _ in .avatar(13) })
         let images = LoomMediaImages(fallback: avatars), fallback = (context as? LoomUIContextProviding)?.loomMedia
         let composer = ChatComposerSceneSources(scene: images)
         let pins = ChatHistoryPinSources(fallback: (context as? LoomUIContextProviding)?.loomImages)

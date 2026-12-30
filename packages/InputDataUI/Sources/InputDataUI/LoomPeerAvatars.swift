@@ -26,6 +26,16 @@ public enum LoomPeerAvatars {
     }
     public static func name(_ peerId: EnginePeer.Id) -> String { "peer:\(peerId.toInt64())" }
     public static func savedLookName(_ peerId: EnginePeer.Id, accountPeerId: EnginePeer.Id) -> String { savedLookNameProvider?(peerId, accountPeerId) ?? name(peerId) }
+    public static func topicName(_ info: EngineMessageHistoryThread.Info, general: Bool) -> String { "topic:\(info.icon ?? 0):\(info.iconColor):\(general):\(info.title)" }
+    public static func topics(account: Account, fallback: LoomImageSource? = nil) -> LoomImageSource {
+        LoomChainedImageSource(.prefix("topic:"), fallback: fallback) { name, size, scale, _, update in
+            let parts = name.split(separator: ":", maxSplits: 4, omittingEmptySubsequences: false)
+            guard parts.count == 5, let icon = Int64(parts[1]), let color = Int32(parts[2]) else { return nil }
+            let info = EngineMessageHistoryThread.Info(title: String(parts[4]), icon: icon == 0 ? nil : icon, iconColor: color)
+            let image = peerAvatarImage(account: account, photo: .topic(info, parts[3] == "true"), displayDimensions: size, scale: scale)
+            return LoomImageRequest(cancel: (image |> deliverOnMainQueue).start(next: { image, _ in update(image, false) }).dispose)
+        }
+    }
     public static func inline(account: Account, peer: EngineRawPeer, side: CGFloat) -> LoomInlineMedia? { InlinePeerAvatar(account: account, peer: peer, side: side) }
 }
 
