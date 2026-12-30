@@ -515,6 +515,35 @@ mod tests {
     }
 
     #[test]
+    fn a_missing_part_is_reported_and_the_others_are_drawn() {
+        let mut square = words(&[1, 0, 0, 0, 0, 3, 0]);
+        square.extend([1; 4]);
+        square.extend(words(&[0, 0, 900, 0, 0, 900, 0, (-900i16) as u16]));
+        let mut file = square.clone();
+        file.extend(words(&[0xffff, 0, 0, 0, 0, 0x23, 9, 0, 0, 3, 0, 100, 0]));
+        for places in [vec![0, square.len(), file.len()], vec![0, square.len()]] {
+            let locations: Vec<u8> = places.iter().flat_map(|&place| (place as u32).to_be_bytes()).collect();
+            let outlines = Outlines {
+                locations: &locations,
+                has_long_locations: true,
+                glyphs: 2,
+                units_per_em: f64::from(1000),
+                size: Some(file.len()),
+            };
+            let mut room = Outlines::MOST_STEPS;
+            let mut outline = |glyph| {
+                let mut contours = Contours::new();
+                let read = |start, size| file.get(start..start + size);
+                (outlines.outline(glyph, &mut room, &mut contours, read), contours)
+            };
+            let (whole, damaged) = (outline(0), outline(1));
+            assert_eq!([whole.0, damaged.0], [true, false]);
+            let moved: Vec<_> = whole.1.points().iter().map(|&[x, y]| [x + 0.1, y]).collect();
+            assert_eq!(damaged.1.points(), moved);
+        }
+    }
+
+    #[test]
     fn post_names_are_lazy_first_wins_and_the_hold_is_released() {
         let mut post = vec![0; 32];
         post[1] = 2;
