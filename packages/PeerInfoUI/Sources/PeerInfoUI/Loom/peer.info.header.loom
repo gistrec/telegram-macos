@@ -632,7 +632,8 @@ component HeaderBlockLayers(c, fraction) {
                 .accessibility(role: "none").id("peerHeader:uniqueBackground")
         }
         if c.pattern != nil {
-            Media(c.pattern).frame(width: c.patternFrame[2], height: c.patternFrame[3]).margin(leading: c.patternFrame[0], top: c.patternFrame[1])
+            HeaderEmojiRings(rings: c.pattern, x: c.patternFrame[2] / 2, y: c.patternFrame[3] / 2 - 30)
+                .frame(width: c.patternFrame[2], height: c.patternFrame[3]).margin(leading: c.patternFrame[0], top: c.patternFrame[1])
                 .animation(duration: move, curve: "easeOut").transition(leave)
                 .accessibility(role: "none").id("peerHeader:emojiPattern")
         }
@@ -759,7 +760,18 @@ component HeaderPhotoEdit(d, hoverOnly, visible) {
         .scale(d.scale).margin(leading: d.x, top: d.y)
 }
 
-component ProfileViewportBackdrop(d, scroll = 0, fade = nil) {
+component HeaderEmojiRings(rings, x, y) {
+    ZStack(alignment: .topLeading) {
+        for g, i in rings.items key i {
+            Media(rings.source).frame(width: 64, height: 64).color(rings.color).scale(g.size / 64).opacity(g.opacity[0]).blend(rings.blend)
+                .offset(x: x + g.x[0] + g.size / 2 - 32, y: y + g.y[0] + g.size / 2 - 32)
+                .scrollPath(offset: 0, at: rings.at, x: g.x, y: g.y, opacity: g.opacity)
+                .pixelSnap(false).accessibility(role: "none")
+        }
+    }.layoutDirection(.leftToRight)
+}
+
+component ProfileViewportBackdrop(d, scroll = 0, fade = nil, rings = nil, center = nil) {
     ZStack(alignment: .topLeading) {
         if !d.nativeLighting {
             let height = max(437, d.h)
@@ -767,7 +779,11 @@ component ProfileViewportBackdrop(d, scroll = 0, fade = nil) {
                 .id("peerHeader:profileGradient")
         }
         if d.pattern {
-            Media("peerHeader:profilePattern").frame(width: d.w, height: d.h)
+            ZStack(alignment: .topLeading) {
+                if rings != nil && center != nil {
+                    HeaderEmojiRings(rings: rings, x: d.x + center[0], y: d.y + center[1])
+                }
+            }.frame(width: d.w, height: d.h)
                 .opacity(fade == nil || fade.shown ? 1 : 0)
                 .keyframes(opacity: fade != nil && fade.at != nil ? (fade.shown ? [0, 1] : [1, 0]) : [], duration: 0.2, curve: "easeOut", since: fade != nil ? fade.at : nil)
                 .offset(y: 0 - scroll).scrollPath(offset: scroll, at: [0 - headerPathReach, headerPathReach], y: [headerPathReach, 0 - headerPathReach])
