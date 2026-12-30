@@ -1749,3 +1749,15 @@ test "buttons of a profile keep the capitals of German nouns" {
     expect(headerActionButton(["columnWidth": 70, "h": 80, "inset": 10, "language": "de"], ["id": "call", "label": "Anruf", "icon": "", "textW": 30, "textH": 16], 0).title == "Anruf")
     expect(headerActionButton(["columnWidth": 70, "h": 80, "inset": 10, "language": "en"], ["id": "call", "label": "Anruf", "icon": "", "textW": 30, "textH": 16], 0).title == "anruf")
 }
+
+test "The emoji behind the photo have their whole way over the scroll, and the near ring gathers before the far one" {
+    let facts = ["key": "emoji/7", "color": "text@0.5", "darkens": false, "covers": true, "height": 218, "scale": 1]
+    let rings = headerPatternRecord(facts, nil)
+    expect(rings.source == "frames:emoji/7:still:tint")
+    expect(count(rings.items) == 32 && count(rings.at) == 33 && rings.at[0] == 0 && abs(rings.at[32] - 218 * 0.659) < 0.0001)
+    expect(rings.items[0].opacity[16] < 0.5 && rings.items[31].opacity[16] > 0.35 && rings.items[31].opacity[32] == 0)
+    expect(rings.items[0].size == 24 && abs(rings.items[0].y[32] + 32) < 0.0001 && rings.blend == "")
+    expect(headerPatternRecord([...facts, "scale": 0.75], nil).items[0].size == 18)
+    expect(headerPatternRecord([...facts, "darkens": true], rings).blend == "overlayBlendMode")
+    expect(headerPatternRecord(nil, rings) == nil)
+}

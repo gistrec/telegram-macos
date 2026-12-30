@@ -59,6 +59,50 @@ func giftPatternMark(row, column, side, reach, gathered) {
     return [cos(angle) * distance, sin(angle) * distance, side, 1 - gathered]
 }
 
+let patternRings = [
+    [24, 18, 24, 19, 25, 22, 20, 20],
+    [20, 25, 19, 18, 18, 18, 20, 18],
+    [22, 18, 22, 24, 21, 18, 22, 23],
+    [20, 18, 23, 20, 19, 22, 25, 20]
+]
+
+func patternSpread(fraction, distance) {
+    let x = clamp((min(1, distance / 140) - ((1 - fraction) * -0.8 + fraction)) / 0.8, 0, 1)
+    let t = reduce(range(4), x, (v, _) => v - (((1.6 * v - 2.4) * v + 1.8) * v - x) / ((4.8 * v - 4.8) * v + 1.8))
+    let y = (3 - 2 * t) * t * t
+    return y >= 0.997 ? 1 : y
+}
+
+func patternRing(row, fraction, darkens, scale) {
+    let sizes = patternRings[row]
+    let step = 3.141592653589793 * 2 / count(sizes)
+    let distance = 80 + 28 * row
+    let visible = patternSpread(fraction, distance)
+    let radius = (distance * visible + 20 * (1 - visible)) * scale
+    return map(sizes, (size, i) => patternSpot(size * scale, step * i - 3.141592653589793 / 2 + row % 2 * step / 2,
+        radius, darkens, (1 - row / 5) * visible, visible))
+}
+
+func patternSpot(size, angle, radius, darkens, alpha, visible) {
+    let x = cos(angle) * radius
+    let y = sin(angle) * radius
+    let ellipse = sqrt((x / 190) * (x / 190) + (y / 90) * (y / 90))
+    return ["size": size, "x": x - size / 2, "y": y - size / 2, "opacity": darkens ? 0.6 * max(0, 1 - ellipse / sqrt(2)) * visible : alpha]
+}
+
+func patternGlyphs(fraction, darkens, scale) = reduce(range(count(patternRings)), [], (items, row) => items + patternRing(row, fraction, darkens, scale))
+
+func patternPaths(p) {
+    let start = p.covers ? 0.341 : 0.3
+    let steps = map(range(33), i => patternGlyphs(start + (1 - start) * i / 32, p.darkens, p.scale))
+    return ["facts": p, "source": "frames:" + p.key + ":still:tint", "color": p.color, "blend": p.darkens ? "overlayBlendMode" : "",
+        "at": map(range(33), i => p.height * (1 - start) * i / 32),
+        "items": map(range(count(steps[0])), i => ["size": steps[0][i].size, "x": map(steps, s => s[i].x),
+            "y": map(steps, s => s[i].y), "opacity": map(steps, s => s[i].opacity)])]
+}
+
+export func headerPatternRecord(p, last) = p == nil ? nil : last != nil && last.facts == p ? last : patternPaths(p)
+
 export func headerBlock(d) {
     let w = d.card ?? min(d.legacy || d.compact ? d.width : 600, d.width - d.left - d.right)
     return ["frame": [floor((d.width - w) / 2 * d.scale) / d.scale, d.top, w, d.height - d.top - d.bottom]]
@@ -80,7 +124,7 @@ export func headerCornersRecord(input) {
         "bottomLeading": headerCornerFlag(d, "bottomLeading"), "bottomTrailing": headerCornerFlag(d, "bottomTrailing"),
         "radius": d.radius ?? 20.0, "height": d.h, "x": d.x, "y": d.y, "w": d.w,
         "unique": d.unique, "uniqueFrame": d.uniqueFrame, "uniqueCenter": d.uniqueCenter, "photo": d.photo,
-        "pattern": d.patternSource != nil && !d.patternHosted && !d.expanded ? d.patternSource : nil, "patternFrame": d.patternFrame,
+        "pattern": !d.patternHosted && !d.expanded ? d.pattern : nil, "patternFrame": d.patternFrame,
         "border": d.border ? [d.innerLeft, d.innerRight] : nil,
         "move": d.move,
     ]
