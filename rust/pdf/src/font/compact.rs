@@ -612,6 +612,29 @@ mod tests {
     }
 
     #[test]
+    fn a_charset_names_no_more_letters_than_the_font_has() {
+        let mut budget = Budget::new(PAGE_WORK, &|| false);
+        for (charset, count, kinds) in [
+            (vec![1, 0, 10, 2], 3, vec![0, 10, 11]),
+            (vec![1, 0, 10, 2], 4, vec![0, 10, 11, 12]),
+            (vec![2, 0, 10, 0, 2], 3, vec![0, 10, 11]),
+            (vec![2, 0, 10, 0, 2], 5, vec![0, 10, 11, 12]),
+            (vec![0, 0, 10, 0, 11], 3, vec![0, 10, 11]),
+        ] {
+            let place = 166 + 2 * count;
+            let mut bytes = vec![1, 0, 4, 1, 0, 1, 1, 1, 2, 84, 0, 1, 1, 1, 5, place, 15, 162, 17, 0, 0, 0, 0];
+            bytes.extend([0, count, 1]);
+            bytes.extend(1..=count + 1);
+            bytes.extend(vec![14; usize::from(count)]);
+            bytes.extend(charset);
+            let face = Compact::new(Bytes::new(&bytes), &mut budget).unwrap();
+            let mut found: Vec<_> = face.glyphs.iter().map(|(&kind, &glyph)| (glyph, kind)).collect();
+            found.sort_unstable();
+            assert_eq!(found, kinds.into_iter().enumerate().collect::<Vec<_>>());
+        }
+    }
+
+    #[test]
     fn flex_transient_storage_and_roll() {
         let mut held = [0.0; 32];
         let mut stack = vec![1.0, 2.0, 3.0, 3.0, -1.0];

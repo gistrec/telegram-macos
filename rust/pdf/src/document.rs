@@ -1,6 +1,6 @@
 use crate::{
     File, MAX_PIXELS, Page, PageBox, Unpack,
-    budget::{Budget, PAGE_WORK},
+    budget::{PAGE_WORK, STEP},
     canvas::Canvas,
     font::FontSource,
     matrix::Matrix,
@@ -30,7 +30,6 @@ impl Page<'_> {
 pub struct Document<'a> {
     file: File<'a>,
     fonts: &'a dyn FontSource,
-    cancelled: &'a dyn Fn() -> bool,
 }
 
 impl<'a> Document<'a> {
@@ -43,7 +42,16 @@ impl<'a> Document<'a> {
         unpack: &'a dyn Unpack,
         fonts: &'a dyn FontSource,
     ) -> Option<Self> {
-        Some(Self { file: File::with_options(bytes, cancelled, unpack)?, fonts, cancelled })
+        Self::with_step(bytes, STEP, cancelled, unpack, fonts)
+    }
+    pub fn with_step(
+        bytes: &'a [u8],
+        step: usize,
+        cancelled: &'a dyn Fn() -> bool,
+        unpack: &'a dyn Unpack,
+        fonts: &'a dyn FontSource,
+    ) -> Option<Self> {
+        Some(Self { file: File::with_step(bytes, step, cancelled, unpack)?, fonts })
     }
     pub fn page_count(&self) -> usize {
         self.file.pages.len()
@@ -52,11 +60,11 @@ impl<'a> Document<'a> {
         self.file.size(index)
     }
     pub fn pixels(&mut self, index: usize, width: usize, height: usize) -> Option<Vec<u8>> {
-        self.file.budget = Budget::new(PAGE_WORK, self.cancelled);
+        self.file.budget = self.file.budget.renewed(PAGE_WORK);
         self.file.paint(index, width, height, self.fonts)
     }
     pub fn text(&mut self, index: usize) -> Option<String> {
-        self.file.budget = Budget::new(PAGE_WORK, self.cancelled);
+        self.file.budget = self.file.budget.renewed(PAGE_WORK);
         self.file.extract_text(index, self.fonts)
     }
 }

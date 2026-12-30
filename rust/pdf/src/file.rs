@@ -5,7 +5,7 @@ use std::{
 
 use crate::{
     Bytes, Dict, Lexer, Object, Reference, Stream, Unpack,
-    budget::{Bill, Budget},
+    budget::{Bill, Budget, STEP},
     cipher::Cipher,
     lexer::beyond_free,
     painter::Stencils,
@@ -168,6 +168,15 @@ impl<'a> File<'a> {
     }
 
     pub fn with_options(bytes: &'a [u8], cancelled: &'a dyn Fn() -> bool, unpacker: &'a dyn Unpack) -> Option<Self> {
+        Self::with_step(bytes, STEP, cancelled, unpacker)
+    }
+
+    pub fn with_step(
+        bytes: &'a [u8],
+        step: usize,
+        cancelled: &'a dyn Fn() -> bool,
+        unpacker: &'a dyn Unpack,
+    ) -> Option<Self> {
         if bytes.len() > MAX_INPUT {
             return None;
         }
@@ -190,7 +199,7 @@ impl<'a> File<'a> {
             page_items: 0,
             trailer: BTreeMap::new(),
             pages: Vec::new(),
-            budget: Budget::new((1 << 27) + bytes.len() * 12, cancelled),
+            budget: Budget::with_step((1 << 27) + bytes.len() * 12, step, cancelled),
             unpacker,
         };
         if !file.read_tables() || !file.open_root() {

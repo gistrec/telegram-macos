@@ -6,7 +6,7 @@ use std::sync::{
 
 pub const PAGE_WORK: usize = 1 << 31;
 pub const MOST_HELD: usize = 512 << 20;
-const STEP: usize = 1 << 22;
+pub const STEP: usize = 1 << 22;
 const ROOM: usize = 64 << 20;
 const MOST_CHARGES: usize = 1 << 12;
 
@@ -67,6 +67,7 @@ impl Bill {
 
 pub struct Budget<'a> {
     cancelled: &'a dyn Fn() -> bool,
+    step: usize,
     left: usize,
     next: usize,
     data: usize,
@@ -88,7 +89,24 @@ impl Drop for Hold {
 
 impl<'a> Budget<'a> {
     pub fn new(work: usize, cancelled: &'a dyn Fn() -> bool) -> Self {
-        Self { cancelled, left: work, next: work, data: MOST_HELD, stopped: false, held: Arc::default(), bill: None }
+        Self::with_step(work, STEP, cancelled)
+    }
+
+    pub fn with_step(work: usize, step: usize, cancelled: &'a dyn Fn() -> bool) -> Self {
+        Self {
+            cancelled,
+            step,
+            left: work,
+            next: work,
+            data: MOST_HELD,
+            stopped: false,
+            held: Arc::default(),
+            bill: None,
+        }
+    }
+
+    pub(crate) fn renewed(&self, work: usize) -> Self {
+        Self::with_step(work, self.step, self.cancelled)
     }
 
     pub fn left(&self) -> usize {
@@ -131,7 +149,7 @@ impl<'a> Budget<'a> {
             &mut self.next
         };
         if self.left <= *next {
-            *next = self.left.saturating_sub(STEP);
+            *next = self.left.saturating_sub(self.step);
             if (self.cancelled)() {
                 self.stopped = true;
                 self.left = 0;
