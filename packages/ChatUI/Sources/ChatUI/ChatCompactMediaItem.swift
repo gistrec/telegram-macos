@@ -72,7 +72,6 @@ class ChatCompactMediaItem: ChatCompactMediaHostedItem, ChatCompactMediaHostedRo
             entries = [entry]
         }
         guard case let .MessageEntry(parent, _, read, render, type, _, _) = entries[0] else { return nil }
-        guard !ChatCompactChrome.hasTopicLink(parent, renderType: render, itemType: type, interaction: interaction) else { return nil }
         var messages: [EngineRawMessage] = []
         for entry in entries {
             guard case let .MessageEntry(message, _, _, cellRender, _, _, data) = entry, cellRender == render,
