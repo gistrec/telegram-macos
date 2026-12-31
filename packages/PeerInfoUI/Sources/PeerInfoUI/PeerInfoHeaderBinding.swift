@@ -547,7 +547,7 @@ final class PeerInfoHeaderBinding<Context: AccountContextProtocol>: PeerInfoHead
             "identity": .record(["pinHost": .bool(page.profileOwner is PeerInfoView<Context>), "innerTop": number(inner.top)]),
             "identitySource": .record(["layout": .record(layout), "text": item.layoutFacts["text"] ?? .null, "statusInk": item.palette["grayText"] ?? .null, "facts": item.model["identity"] ?? .null]),
             "model": .record(item.model), "pills": pillFacts(item),
-            "avatar": .record(["peer": item.effectivePeer.map { .string(String($0.id.toInt64())) } ?? .null, "topicIcon": topicIcon.map { .string($0.frames?.source(.loop) ?? LoomPeerAvatars.topicName($0.info, general: item.threadId == 1)) } ?? .null,
+            "avatar": .record(["peer": item.effectivePeer.map { .string(String($0.id.toInt64())) } ?? .null, "topicIcon": topicIcon.map { .string(LoomPeerAvatars.topicName($0.info, general: item.threadId == 1)) } ?? .null,
                                "title": .string(item.effectivePeer?.displayTitle ?? item.result.title.trimmingCharacters(in: .whitespacesAndNewlines)),
                                "expanded": .bool(item.isAvatarExpanded), "loading": .bool(storyRequest != nil), "ringAnimated": .bool(ringAnimated),
                                "editable": .record(["uploading": .bool(item.updatingPhotoState != nil)]), "scroll": .record(["unique": plan["unique"] ?? .null, "emoji": .bool(emojiSpawn != nil)])]),
