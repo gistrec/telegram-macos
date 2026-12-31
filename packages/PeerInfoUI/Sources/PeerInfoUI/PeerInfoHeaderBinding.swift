@@ -264,7 +264,7 @@ final class PeerInfoHeaderBinding<Context: AccountContextProtocol>: PeerInfoHead
     private var geometry: LoomRecord = [:], plan: LoomRecord = [:]
     private var block: CGRect { frame(geometry["block"]) }
     private lazy var structureRuntime = try? PeerInfoStructure.makeRuntime()
-    private var topicIcon: (sticker: InlineStickerItemLayer, source: String)?, topicIconSerial = 0
+    private var topicIcon: (info: EngineMessageHistoryThread.Info, frames: EmojiFrameRegistration?)?
 
     init(page: PeerInfoLoomPage) {
         self.page = page
@@ -288,6 +288,7 @@ final class PeerInfoHeaderBinding<Context: AccountContextProtocol>: PeerInfoHead
 
     deinit {
         storyRequest?.dispose()
+        topicIcon?.frames?.cancel()
         if let emojiSpawn { page?.hideProfilePattern(emojiSpawn, animated: false) }
     }
 
@@ -316,7 +317,6 @@ final class PeerInfoHeaderBinding<Context: AccountContextProtocol>: PeerInfoHead
     }
 
     func hostedLayer(_ element: any LoomMediaSlot) -> LoomHostedLayer? {
-        if let topicIcon, element.image == topicIcon.source { return LoomAnimatedEmoji(topicIcon.sticker, respectsLiteMode: false) }
         if element.image == Self.patternSource, emojiSpawn != nil { return patternSlot }
         return nil
     }
@@ -336,7 +336,10 @@ final class PeerInfoHeaderBinding<Context: AccountContextProtocol>: PeerInfoHead
             let expanded = args.first?.isTruthy == true, settle = args.dropFirst().first?.asDouble ?? 0
             DispatchQueue.main.async { [weak self] in self?.setAvatarExpanded(expanded, settle: settle) }
         case "headerAvatarTopic":
-            if let file = topicIcon?.sticker.file, let ref = file.emojiReference ?? file.stickerReference { item.context.showStickerPacks([.emoji(ref)]) }
+            guard let icon = topicIcon?.info.icon else { return }
+            _ = (item.context.engine.stickers.resolveInlineStickers(fileIds: [icon]) |> deliverOnMainQueue).startStandalone(next: { [weak item] files in
+                if let item, let file = files[icon], let ref = file.emojiReference ?? file.stickerReference { item.context.showStickerPacks([.emoji(ref)]) }
+            })
         case "headerPill":
             if args.first?.asString == "peerHeader:pill:music" { item.openProfileMusic() }
             else if args.first?.asString == "peerHeader:pill:balance" { item.openWalletBalance(morphSource: { [weak item] in item?.scrollHost?.screen?.loomView?.interactionView(id: "peerHeader:pill:balance") }) }
@@ -496,14 +499,10 @@ final class PeerInfoHeaderBinding<Context: AccountContextProtocol>: PeerInfoHead
     func interactionFinished() { if let item = boundItem { item.scrollHost?.updateHeaderPhotoMorph(for: item, started: false) } }
 
     private func updateTopicIcon(_ item: PeerInfoProfileHeader<Context>) {
-        guard let threadData = item.threadData, item.isTopic else { topicIcon = nil; return }
-        let info = threadData.info
-        if let topicIcon, topicIcon.sticker.file?.fileId.id == info.icon { return }
-        let size = NSMakeSize(item.flags.dimension("photo"), item.flags.dimension("photo"))
-        let sticker: InlineStickerItemLayer = info.icon.map { .init(account: item.context.account, inlinePacksContext: item.context.inlinePacksContext, emoji: .init(fileId: $0, file: nil, emoji: ""), size: size, playPolicy: .loop) }
-            ?? .init(account: item.context.account, file: TopicIcon.file(title: info.title, iconColor: info.iconColor, isGeneral: item.threadId == 1), size: size, playPolicy: .loop)
-        topicIconSerial += 1
-        topicIcon = (sticker, "peerHeader:topicIcon:\(topicIconSerial)")
+        let info = item.isTopic ? item.threadData?.info : nil
+        guard info != topicIcon?.info else { return }
+        topicIcon?.frames?.cancel()
+        topicIcon = info.map { ($0, $0.icon.flatMap { EmojiFrames.register(fileId: $0, context: item.context) }) }
     }
 
     func setOpenProgress(_ signal: Signal<Never, NoError>) {
@@ -548,7 +547,7 @@ final class PeerInfoHeaderBinding<Context: AccountContextProtocol>: PeerInfoHead
             "identity": .record(["pinHost": .bool(page.profileOwner is PeerInfoView<Context>), "innerTop": number(inner.top)]),
             "identitySource": .record(["layout": .record(layout), "text": item.layoutFacts["text"] ?? .null, "statusInk": item.palette["grayText"] ?? .null, "facts": item.model["identity"] ?? .null]),
             "model": .record(item.model), "pills": pillFacts(item),
-            "avatar": .record(["peer": item.effectivePeer.map { .string(String($0.id.toInt64())) } ?? .null, "topicIcon": topicIcon.map { .string($0.source) } ?? .null,
+            "avatar": .record(["peer": item.effectivePeer.map { .string(String($0.id.toInt64())) } ?? .null, "topicIcon": topicIcon.map { .string($0.frames?.source(.loop) ?? LoomPeerAvatars.topicName($0.info, general: item.threadId == 1)) } ?? .null,
                                "title": .string(item.effectivePeer?.displayTitle ?? item.result.title.trimmingCharacters(in: .whitespacesAndNewlines)),
                                "expanded": .bool(item.isAvatarExpanded), "loading": .bool(storyRequest != nil), "ringAnimated": .bool(ringAnimated),
                                "editable": .record(["uploading": .bool(item.updatingPhotoState != nil)]), "scroll": .record(["unique": plan["unique"] ?? .null, "emoji": .bool(emojiSpawn != nil)])]),

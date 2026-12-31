@@ -26,6 +26,8 @@ public enum LoomPeerAvatars {
     }
     public static func name(_ peerId: EnginePeer.Id) -> String { "peer:\(peerId.toInt64())" }
     public static func savedLookName(_ peerId: EnginePeer.Id, accountPeerId: EnginePeer.Id) -> String { savedLookNameProvider?(peerId, accountPeerId) ?? name(peerId) }
+    public static let topicPrefix = "topic:"
+    public static func topicName(_ info: EngineMessageHistoryThread.Info, general: Bool) -> String { "\(topicPrefix)\(info.icon ?? 0):\(info.iconColor):\(general):\(info.title)" }
     public static func inline(account: Account, peer: EngineRawPeer, side: CGFloat) -> LoomInlineMedia? { InlinePeerAvatar(account: account, peer: peer, side: side) }
 }
 

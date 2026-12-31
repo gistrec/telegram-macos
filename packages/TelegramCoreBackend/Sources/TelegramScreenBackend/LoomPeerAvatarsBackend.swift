@@ -79,7 +79,7 @@ public final class TelegramPeerAvatars: LoomPeerAvatarSource, LoomLayeredImageSo
         (LoomTelegramReadHooks.peerDisplayTitle, LoomTelegramReadHooks.peerDisplayLetters) = ({ $0.displayTitle }, TelegramUtils.peerDisplayLetters)
     }
 
-    public func owns(_ name: String) -> Bool { name.hasPrefix(PeerAvatarName.prefix) || name.hasPrefix(Self.lookPrefix) }
+    public func owns(_ name: String) -> Bool { name.hasPrefix(PeerAvatarName.prefix) || name.hasPrefix(Self.lookPrefix) || name.hasPrefix(LoomPeerAvatars.topicPrefix) }
     public func ownSize(_ name: String, scale: CGFloat) -> CGSize? { nil }
 
     public static func savedLookName(_ peerId: EnginePeer.Id, accountPeerId: EnginePeer.Id) -> String {
@@ -191,6 +191,13 @@ public final class TelegramPeerAvatars: LoomPeerAvatarSource, LoomLayeredImageSo
         if name.hasPrefix(Self.lookPrefix) {
             let look = name.dropFirst(Self.lookPrefix.count)
             return themed.keep { if let image = Self.lookImage(look, size: size, scale: scale) { update(image, false) } }
+        }
+        if name.hasPrefix(LoomPeerAvatars.topicPrefix) {
+            let parts = name.dropFirst(LoomPeerAvatars.topicPrefix.count).split(separator: ":", maxSplits: 3, omittingEmptySubsequences: false)
+            guard parts.count == 4, let icon = Int64(parts[0]), let color = Int32(parts[1]) else { return nil }
+            let info = EngineMessageHistoryThread.Info(title: String(parts[3]), icon: icon == 0 ? nil : icon, iconColor: color)
+            let image = peerAvatarImage(account: account, photo: .topic(info, parts[2] == "true"), displayDimensions: size, scale: scale)
+            return LoomImageRequest(cancel: (image |> deliverOnMainQueue).start(next: { image, _ in update(image, false) }).dispose)
         }
         guard let parsed = PeerAvatarName(name) else { return nil }
         let load = Load(peerId: parsed.peerId, size: size, scale: scale, font: parsed.letters.map { .avatar($0) }, forceForum: parsed.forceForum, update: update)
