@@ -147,7 +147,7 @@ extension OfflineAccountSeed {
                 let pinned = plan.rows.prefix(count).lastIndex(where: { $0.pinned == true }).map { EngineMessage.Id(peerId: peer, namespace: Namespaces.Message.Cloud, id: Int32($0 + 1)) }
                 transaction.updatePeerCachedData(peerIds: [peer]) { _, previous in
                     (previous as? CachedChannelData ?? CachedChannelData()).withUpdatedPinnedMessageId(pinned)
-                        .withUpdatedLinkedDiscussionPeerId(.known(group ? peers[1] : peers[0])).withUpdatedViewForumAsMessages(.known(true))
+                        .withUpdatedLinkedDiscussionPeerId(.known(group ? peers[1] : peers[0])).withUpdatedViewForumAsMessages(.known(ProcessInfo.processInfo.environment["TG_OFFLINE_SEED_TOPICS"] != "1"))
                 }
                 let messages = (1 ... count).map { message(peer, number: $0, tick: 0) }
                 _ = transaction.addMessages(messages, location: .InOrder)
@@ -232,13 +232,18 @@ extension OfflineAccountSeed {
 
         func topicsAndStories(_ transaction: EngineTestTransaction) {
             for (i, title) in plan.content.topics.enumerated() {
-                let data = MessageHistoryThreadData(creationDate: epoch, isOwnedByMe: false, author: authors[i], info: .init(title: title, icon: nil, iconColor: 0x6fb9f0),
+                let data = MessageHistoryThreadData(creationDate: epoch, isOwnedByMe: false, author: authors[i], info: .init(title: title, icon: i == 1 ? 8_820_001 : nil, iconColor: 0x6fb9f0),
                     incomingUnreadCount: 0, isMarkedUnread: false, maxIncomingReadId: 0, maxKnownMessageId: Int32(count), maxOutgoingReadId: 0,
                     isClosed: false, isHidden: false, notificationSettings: .defaultSettings, isMessageFeeRemoved: false)
                 if let entry = EngineCodableEntry(data) {
                     transaction.setMessageHistoryThreadInfo(peerId: peers[0], threadId: Int64(i + 1), info: EngineStoredMessageHistoryThreadInfo(data: entry,
                         summary: .init(totalUnreadCount: 0, isMarkedUnread: false, mutedUntil: nil, maxOutgoingReadId: 0)))
                 }
+                transaction.closeHistoryRange(peerId: peers[0], threadId: Int64(i + 1), namespace: Namespaces.Message.Cloud, space: .everywhere, range: 1 ... Int32.max)
+            }
+            let loaded = EngineTestStoredPeerThreadCombinedState.Index(timestamp: 0, threadId: 0, messageId: 1)
+            if let data = EngineCodableEntry(LoadedTopicList(validIndexBoundary: loaded)) {
+                transaction.setPeerThreadCombinedState(peerId: peers[0], state: EngineTestStoredPeerThreadCombinedState(data: data, validIndexBoundary: loaded))
             }
             let expires = epoch + 86400
             for id in authors.prefix(6) {
@@ -388,10 +393,9 @@ extension OfflineAccountSeed {
             let forward = number % 17 == 0 ? EngineLocalMessageForwardInfo(authorId: author, sourceId: nil, sourceMessageId: nil, date: date - 30, authorSignature: nil, psaType: nil, flags: []) : nil
             let upload = !broadcast && Self.transfers.contains(row.kind) && (row.album.map { $0.isMultiple(of: 2) } ?? number.isMultiple(of: 2))
             let phase = phase(number, tick: tick)
-            let topic = !broadcast && ["text", "emoji", "quote", "stream", "edits"].contains(row.kind)
             let flags: EngineTestStoreMessageFlags = upload ? (row.hard == true || phase < 68 ? [.Sending] : phase < 72 ? [.Failed] : []) : [.Incoming]
             return EngineTestStoreMessage(id: id, customStableId: nil, globallyUniqueId: nil, groupingKey: row.album.map { $0 + Int64((number - 1) / plan.rows.count * 10000) },
-                threadId: topic ? Int64(1 + row.author % plan.content.topics.count) : nil, timestamp: date, flags: flags, tags: row.pinned == true ? tags.union(.pinned) : tags, globalTags: [], localTags: [],
+                threadId: broadcast ? nil : Int64(1 + row.author % plan.content.topics.count), timestamp: date, flags: flags, tags: row.pinned == true ? tags.union(.pinned) : tags, globalTags: [], localTags: [],
                 forwardInfo: forward, authorId: broadcast ? peer : upload ? selfId : author, text: text, attributes: attrs, media: content.map { [$0] } ?? [])
         }
 
@@ -456,5 +460,9 @@ extension OfflineAccountSeed {
             }
         }
     }
+}
+
+private struct LoadedTopicList: Codable {
+    let validIndexBoundary: EngineTestStoredPeerThreadCombinedState.Index?
 }
 #endif
